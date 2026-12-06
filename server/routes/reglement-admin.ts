@@ -312,16 +312,6 @@ export function routesReglementAdmin(db: Db, apresEcriture: () => void) {
     return c.json({ revisions: revisions.map((r) => ({ ...r, author: auteur(r.author) })) })
   })
 
-  app.get('/pages/:id/revisions/:revisionId', exigerRole('EDITOR'), async (c) => {
-    const params = validerOuEchouer(ParamRevision, c.req.param())
-    const rev = await db.regulationPageRevision.findFirst({
-      where: { id: params.revisionId, pageId: params.id },
-      include: { author: SELECT_AUTEUR },
-    })
-    if (!rev) throw nonTrouve('Révision introuvable')
-    return c.json({ ...rev, author: auteur(rev.author) })
-  })
-
   /**
    * Restauration : l'état courant est copié dans une nouvelle révision, puis
    * le titre, le résumé et le contenu de la révision choisie le remplacent.

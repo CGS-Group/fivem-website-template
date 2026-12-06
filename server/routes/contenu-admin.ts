@@ -183,14 +183,6 @@ export function routesContenuAdmin(db: Db, service: ServiceContenu, apresEcritur
     return c.json({ revisions: revisions.map((r) => ({ ...r, author: auteur(r.author) })) })
   })
 
-  app.get('/:cle/revisions/:id', exigerRole('EDITOR'), async (c) => {
-    const cle = await cleAutorisee(c)
-    const { id } = validerOuEchouer(ParamRevision, c.req.param())
-    const r = await db.contentRevision.findFirst({ where: { id, sectionKey: cle }, include: { author: SELECT_AUTEUR } })
-    if (!r) throw nonTrouve('Révision introuvable')
-    return c.json({ ...r, author: auteur(r.author) })
-  })
-
   /** Restaure une révision : elle est republiée telle quelle (nouvelle révision). */
   app.post('/:cle/revisions/:id/restaurer', exigerRole('EDITOR'), async (c) => {
     const cle = await cleAutorisee(c)
