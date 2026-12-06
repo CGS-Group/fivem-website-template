@@ -2,6 +2,13 @@
 
 All notable changes to this project are documented here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Changed
+
+- Dependencies: better-sqlite3 13 (bundled prebuilt binaries, no compilation at install), TypeScript 7, @types/node 26. Prisma's SQLite adapter now shares the project's better-sqlite3 (a single copy, through `overrides`).
+- Docker image: no build tools (Python, make, g++) in any stage; only the target platform's better-sqlite3 binary is kept.
+
 ## [1.0.1] - 2026-12-06
 
 ### Changed
