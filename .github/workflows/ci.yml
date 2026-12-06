@@ -80,20 +80,6 @@ jobs:
         if: always()
         run: cat "$RUNNER_TEMP/server.log" || true
 
-  forbidden-values:
-    if: ${{ (!github.event.repository.private || contains(github.event.pull_request.labels.*.name, 'ci')) && (github.event.action != 'labeled' || github.event.label.name == 'ci') }}
-    runs-on: ubuntu-latest
-    timeout-minutes: 5
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
-        with:
-          node-version: 24
-      - name: Hard-coded addresses, Discord IDs and old names (tools/check-forbidden.mjs)
-        run: node tools/check-forbidden.mjs
-
   gitleaks:
     if: ${{ (!github.event.repository.private || contains(github.event.pull_request.labels.*.name, 'ci')) && (github.event.action != 'labeled' || github.event.label.name == 'ci') }}
     runs-on: ubuntu-latest

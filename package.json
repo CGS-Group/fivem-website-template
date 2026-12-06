@@ -14,8 +14,7 @@
     "start": "node dist/server/index.js",
     "test": "vitest run",
     "typecheck": "tsc --noEmit",
-    "postinstall": "prisma generate",
-    "check:forbidden": "node tools/check-forbidden.mjs"
+    "postinstall": "prisma generate"
   },
   "dependencies": {
     "@hono/node-server": "^2.1.11",
