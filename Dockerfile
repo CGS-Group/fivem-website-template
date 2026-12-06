@@ -43,18 +43,20 @@ RUN npm run build
 FROM node:24-bookworm-slim@sha256:f3690d9da7fcdea20facb2f14f08cbd0f6e442164d8b4bae44f11e850597b48f AS deps
 WORKDIR /app
 
-# Outils de compilation : seulement si better-sqlite3 n'a pas de binaire
-# précompilé pour la plateforme (ils restent dans cette étape).
+# Aucun outil de compilation : better-sqlite3 (13+) embarque ses binaires
+# précompilés (prebuilds/linux-x64, linux-arm64) et son script de compilation
+# est bloqué par « allowScripts » dans package.json.
 RUN apt-get update \
-    && apt-get install -y --no-install-recommends openssl python3 make g++ \
+    && apt-get install -y --no-install-recommends openssl \
     && rm -rf /var/lib/apt/lists/*
 
 COPY package.json package-lock.json prisma.config.ts ./
 COPY prisma ./prisma
 # Puis on retire ce qui ne sert qu'au développement mais que npm installe
 # quand même (dépendances facultatives d'autres paquets : outils de build et
-# de test, moteurs Prisma des autres bases que SQLite). Le client Prisma est
-# déjà inclus dans dist/server : le dossier généré est inutile ici.
+# de test, moteurs Prisma des autres bases que SQLite, sources C et binaires
+# better-sqlite3 des autres plateformes). Le client Prisma est déjà inclus
+# dans dist/server : le dossier généré est inutile ici.
 RUN npm ci --omit=dev --no-audit --no-fund \
     && rm -rf node_modules/vitest node_modules/@vitest node_modules/vite \
        node_modules/rolldown node_modules/@rolldown node_modules/lightningcss* \
@@ -62,6 +64,10 @@ RUN npm ci --omit=dev --no-audit --no-fund \
        node_modules/typescript node_modules/@types server/generated \
     && if [ -d node_modules/@prisma/client/runtime ]; then \
          find node_modules/@prisma/client/runtime -name 'query_compiler_*' ! -name '*sqlite*' -delete; fi \
+    && rm -rf node_modules/better-sqlite3/deps node_modules/better-sqlite3/src \
+    && find node_modules/better-sqlite3/prebuilds -type f \
+         ! -name "linux-$(node -p process.arch).node" -delete \
+    && node -e "require('better-sqlite3')(':memory:').close()" \
     && npm cache clean --force
 
 # ─── Étape 3 : exécution ─────────────────────────────────────────────────────
