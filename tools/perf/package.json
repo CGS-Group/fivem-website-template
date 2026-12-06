@@ -1,0 +1,13 @@
+{
+  "name": "perf",
+  "private": true,
+  "version": "0.0.0",
+  "type": "module",
+  "description": "Mesure Lighthouse (profil mobile) des pages publiques du build de production",
+  "scripts": {
+    "lighthouse": "node lighthouse.mjs"
+  },
+  "devDependencies": {
+    "lighthouse": "^13.0.0"
+  }
+}

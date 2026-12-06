@@ -1,0 +1,103 @@
+// Démarrage du serveur : environnement, secrets, sauvegarde et migrations de
+// la base, puis écoute HTTP. Utilisé par server/index.ts (production) et
+// server/dev.ts (développement, avec Vite).
+import fs from 'node:fs'
+import path from 'node:path'
+import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http'
+import { getRequestListener } from '@hono/node-server'
+import { EnvError, loadEnv } from './env.ts'
+import { chargerSecrets } from './secrets.ts'
+import { ouvrirBase } from './db.ts'
+import { appliquerMigrations, cheminBase, sauvegarderBase } from './migrate.ts'
+import { creerGestionnaireAuth } from './auth.ts'
+import { creerApp } from './app.ts'
+import { installationTerminee, modeSetup } from './setup.ts'
+import { CLES, lireReglageTexte } from './settings.ts'
+import type { SourcesRendu } from './ssr.ts'
+import { log } from './log.ts'
+
+export { purgerCacheSsr } from './ssr.ts'
+
+type Intermediaire = (req: IncomingMessage, res: ServerResponse, suite: () => void) => void
+
+export interface OptionsDemarrage {
+  /** Racine de l'application (prisma.config.ts, prisma/). */
+  racine: string
+  dev: boolean
+  /** Sources du rendu serveur ; reçoit le serveur HTTP (Vite y branche son WebSocket en dev). */
+  sources: (serveur: Server) => Promise<{ sources: SourcesRendu; intermediaire?: Intermediaire }>
+  dossierStatique: string | null
+}
+
+export async function demarrer(opts: OptionsDemarrage): Promise<Server> {
+  // Fichier .env facultatif dans le dossier courant ; les variables déjà
+  // définies dans l'environnement priment.
+  if (fs.existsSync('.env')) process.loadEnvFile('.env')
+  let env
+  try {
+    env = loadEnv()
+  } catch (err) {
+    if (err instanceof EnvError) {
+      log.error(err.message)
+      process.exit(1)
+    }
+    throw err
+  }
+
+  const secrets = chargerSecrets(env.dataDir, env.AUTH_SECRET, (m) => log.warn(m))
+  if (secrets.authSecretSource === 'fichier') log.info(`Secrets internes : ${secrets.fichier}`)
+
+  const databaseUrl = env.DATABASE_URL ?? `file:${path.join(env.dataDir, 'app.db')}`
+  const fichierBase = cheminBase(databaseUrl)
+  fs.mkdirSync(path.dirname(fichierBase), { recursive: true })
+  const sauvegarde = await sauvegarderBase(fichierBase, path.join(env.dataDir, 'backups'))
+  if (sauvegarde) log.info(`Sauvegarde de la base : ${sauvegarde}`)
+  appliquerMigrations(opts.racine, databaseUrl)
+
+  const db = await ouvrirBase(databaseUrl)
+  const auth = creerGestionnaireAuth(db, env, secrets)
+
+  const serveur = createServer()
+  const { sources, intermediaire } = await opts.sources(serveur)
+  const app = creerApp({ db, env, secrets, auth, sources, dossierStatique: opts.dossierStatique, dev: opts.dev })
+  const ecouteur = getRequestListener(app.fetch)
+  serveur.on('request', (req, res) => {
+    if (intermediaire) intermediaire(req, res, () => void ecouteur(req, res))
+    else void ecouteur(req, res)
+  })
+
+  await new Promise<void>((resolve, reject) => {
+    serveur.once('error', reject)
+    serveur.listen(env.PORT, env.HOST, () => resolve())
+  })
+  const adresse = serveur.address()
+  const port = typeof adresse === 'object' && adresse ? adresse.port : env.PORT
+  log.info(`Site disponible sur http://${env.HOST === '0.0.0.0' ? 'localhost' : env.HOST}:${port}`)
+
+  const installee = await installationTerminee(db)
+  if (installee && !env.SITE_URL && !(await lireReglageTexte(db, CLES.siteUrl))) {
+    log.warn(
+      'Adresse du site non enregistrée : elle est déduite de chaque requête (en-tête Host). Renseignez-la dans Administration > Réglages du site, ou définissez SITE_URL.',
+    )
+  }
+  if (!installee) {
+    const discord = await auth.identifiants().catch(() => null)
+    log.info('')
+    log.info('Installation à terminer : ouvrez /setup dans votre navigateur.')
+    log.info(`  Code d'installation : ${secrets.setupCode}`)
+    log.info(`  Application Discord : ${discord ? `configurée (${discord.source === 'env' ? 'variables d\'environnement' : 'assistant'})` : 'à configurer dans l\'assistant'}`)
+    log.info(`  Propriétaire : ${{ 'premier-connecte': 'le premier compte connecté via l\'assistant', 'liste-admins': 'un compte de ADMIN_DISCORD_IDS', 'role-discord': 'un membre ayant DISCORD_ADMIN_ROLE_ID' }[modeSetup(env)]}`)
+    log.info('')
+  }
+
+  const arreter = (signal: string) => {
+    log.info(`${signal} reçu, arrêt du serveur`)
+    serveur.close(() => {
+      void db.$disconnect().finally(() => process.exit(0))
+    })
+    setTimeout(() => process.exit(0), 5000).unref()
+  }
+  process.once('SIGTERM', () => arreter('SIGTERM'))
+  process.once('SIGINT', () => arreter('SIGINT'))
+  return serveur
+}

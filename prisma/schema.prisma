@@ -1,0 +1,265 @@
+// Schéma de la base (SQLite, fichier DATA_DIR/app.db).
+//
+// - Tables de better-auth : User, Session, Account, Verification (noms de
+//   tables en minuscules, comme les attend l'adaptateur Prisma de better-auth).
+// - Setting : réglages clé/valeur JSON (dont l'ID et le secret de l'appli
+//   Discord saisis dans l'assistant /setup, le secret étant chiffré).
+// - Contenu du site : sections (brouillon et version publiée), révisions,
+//   médias téléversés.
+// - Règlement : catégories, pages, révisions.
+// - Journal d'activité.
+//
+// Rôles et types d'action sont des chaînes validées par l'application
+// (server/roles.ts, server/audit.ts) : le schéma reste portable vers
+// PostgreSQL.
+
+generator client {
+  provider     = "prisma-client"
+  output       = "../server/generated/prisma"
+  moduleFormat = "esm"
+  runtime      = "nodejs"
+}
+
+datasource db {
+  provider = "sqlite"
+}
+
+// ─── better-auth ─────────────────────────────────────────────────────────────
+
+model User {
+  id            String   @id
+  name          String
+  /// Discord ne donne pas l'e-mail avec le seul scope `identify` : on stocke
+  /// une adresse technique non routable (<id Discord>@discord.invalid).
+  email         String   @unique
+  emailVerified Boolean  @default(false)
+  image         String?
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  /// Rôle effectif : OWNER, ADMIN, EDITOR ou USER (aucun droit). Le plus
+  /// élevé entre le rôle calculé (ADMIN_DISCORD_IDS, rôles Discord) et le rôle
+  /// donné à la main (manualRole). Cf. server/roles.ts.
+  role        String    @default("USER")
+  /// Rôle donné à la main dans l'administration (null : aucun).
+  manualRole  String?
+  /// Identifiant Discord (snowflake), renseigné à la première connexion.
+  discordId   String?   @unique
+  lastLoginAt DateTime?
+
+  sessions                    Session[]
+  accounts                    Account[]
+  activityLogs                ActivityLog[]
+  editedRegulationPages       RegulationPage[]
+  authoredRegulationRevisions RegulationPageRevision[]
+  draftedContentSections      ContentSection[]         @relation("ContentDraftBy")
+  publishedContentSections    ContentSection[]         @relation("ContentPublishedBy")
+  authoredContentRevisions    ContentRevision[]
+  uploadedMedia               Media[]
+
+  @@index([role])
+  @@map("user")
+}
+
+model Session {
+  id        String   @id
+  expiresAt DateTime
+  token     String   @unique
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  ipAddress String?
+  userAgent String?
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@map("session")
+}
+
+model Account {
+  id                    String    @id
+  accountId             String
+  providerId            String
+  userId                String
+  user                  User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  accessToken           String?
+  refreshToken          String?
+  idToken               String?
+  accessTokenExpiresAt  DateTime?
+  refreshTokenExpiresAt DateTime?
+  scope                 String?
+  password              String?
+  createdAt             DateTime  @default(now())
+  updatedAt             DateTime  @updatedAt
+
+  /// Rôles du membre sur le serveur Discord configuré (liste JSON d'ID),
+  /// relus à chaque connexion. Null si aucun serveur n'est configuré.
+  discordRoles String?
+
+  @@unique([providerId, accountId])
+  @@index([userId])
+  @@map("account")
+}
+
+model Verification {
+  id         String   @id
+  identifier String
+  value      String
+  expiresAt  DateTime
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+
+  @@index([identifier])
+  @@map("verification")
+}
+
+// ─── Réglages ────────────────────────────────────────────────────────────────
+
+model Setting {
+  key       String   @id
+  value     Json
+  updatedAt DateTime @updatedAt
+}
+
+// ─── Contenu du site ─────────────────────────────────────────────────────────
+//
+// Une ligne par section (clés de src/content/schemas.ts : « reglages »,
+// « hero », « cgu »…). `published` null : le site affiche le contenu par
+// défaut (src/content/defaults.ts). Chaque publication crée une révision
+// contenant la version publiée.
+
+model ContentSection {
+  key            String            @id
+  /// Brouillon en cours (JSON validé par le schéma de la section), ou null.
+  draft          Json?
+  draftUpdatedAt DateTime?
+  draftById      String?
+  draftBy        User?             @relation("ContentDraftBy", fields: [draftById], references: [id], onDelete: SetNull)
+  /// Version affichée sur le site, ou null (contenu par défaut).
+  published      Json?
+  publishedAt    DateTime?
+  publishedById  String?
+  publishedBy    User?             @relation("ContentPublishedBy", fields: [publishedById], references: [id], onDelete: SetNull)
+  revisions      ContentRevision[]
+  createdAt      DateTime          @default(now())
+  updatedAt      DateTime          @updatedAt
+}
+
+model ContentRevision {
+  id         String         @id @default(cuid())
+  sectionKey String
+  section    ContentSection @relation(fields: [sectionKey], references: [key], onDelete: Cascade)
+  /// Version publiée à ce moment.
+  data       Json
+  message    String?
+  authorId   String?
+  author     User?          @relation(fields: [authorId], references: [id], onDelete: SetNull)
+  createdAt  DateTime       @default(now())
+
+  @@index([sectionKey, createdAt])
+}
+
+/// Image téléversée, ré-encodée en WebP dans DATA_DIR/uploads :
+/// <fileName>.webp (1920 px de large au plus) et ses variantes -640 et -1280.
+model Media {
+  id           String   @id @default(cuid())
+  /// Nom aléatoire (32 caractères hexadécimaux), sans extension.
+  fileName     String   @unique
+  originalName String
+  /// Format reçu (jpeg, png, webp, avif, gif), vérifié par la signature du fichier.
+  sourceFormat String
+  width        Int
+  height       Int
+  /// Taille du fichier principal, en octets.
+  size         Int
+  uploadedById String?
+  uploadedBy   User?    @relation(fields: [uploadedById], references: [id], onDelete: SetNull)
+  createdAt    DateTime @default(now())
+
+  @@index([createdAt])
+}
+
+// ─── Règlement ───────────────────────────────────────────────────────────────
+//
+// Documentation publique éditable depuis l'administration, affichée sur le
+// site (/reglement). Le contenu est un document Tiptap (JSON), assaini à
+// l'écriture (server/regulations/sanitize.ts). Chaque modification d'une page
+// crée une révision contenant l'état précédent.
+
+model RegulationCategory {
+  id        String           @id @default(cuid())
+  /// Slug d'URL, unique (« rp-general », « police »…).
+  slug      String           @unique
+  title     String
+  /// Icône Lucide (nom kebab-case). Optionnelle.
+  icon      String?
+  order     Int              @default(0)
+  pages     RegulationPage[]
+  createdAt DateTime         @default(now())
+  updatedAt DateTime         @updatedAt
+
+  @@index([order])
+}
+
+model RegulationPage {
+  id          String                   @id @default(cuid())
+  categoryId  String
+  category    RegulationCategory       @relation(fields: [categoryId], references: [id], onDelete: Cascade)
+  /// Slug d'URL, unique dans la catégorie.
+  slug        String
+  title       String
+  excerpt     String?
+  /// Document Tiptap (JSON).
+  content     Json
+  order       Int                      @default(0)
+  /// Visible sur le site uniquement si vrai.
+  published   Boolean                  @default(false)
+  updatedById String?
+  updatedBy   User?                    @relation(fields: [updatedById], references: [id], onDelete: SetNull)
+  revisions   RegulationPageRevision[]
+  createdAt   DateTime                 @default(now())
+  updatedAt   DateTime                 @updatedAt
+
+  @@unique([categoryId, slug])
+  @@index([published])
+  @@index([categoryId, order])
+}
+
+model RegulationPageRevision {
+  id        String         @id @default(cuid())
+  pageId    String
+  page      RegulationPage @relation(fields: [pageId], references: [id], onDelete: Cascade)
+  /// Instantané complet (titre, résumé, contenu) avant la modification.
+  title     String
+  excerpt   String?
+  content   Json
+  /// Message libre de l'auteur (optionnel).
+  message   String?
+  authorId  String?
+  author    User?          @relation(fields: [authorId], references: [id], onDelete: SetNull)
+  createdAt DateTime       @default(now())
+
+  @@index([pageId, createdAt])
+}
+
+// ─── Journal d'activité ──────────────────────────────────────────────────────
+
+model ActivityLog {
+  id         String   @id @default(cuid())
+  userId     String?
+  user       User?    @relation(fields: [userId], references: [id], onDelete: SetNull)
+  /// « system » quand l'action ne vient pas d'un utilisateur.
+  actorLabel String?
+  /// CREATED, UPDATED, PUBLISHED, DELETED, RESTORED, ROLE_CHANGED (cf. server/audit.ts).
+  action     String
+  /// USER, SETTINGS, CONTENT, MEDIA, REGULATION_CATEGORY, REGULATION_PAGE.
+  entityType String
+  entityId   String
+  entityName String?
+  details    Json?
+  createdAt  DateTime @default(now())
+
+  @@index([userId, createdAt])
+  @@index([entityType, entityId])
+  @@index([createdAt])
+}

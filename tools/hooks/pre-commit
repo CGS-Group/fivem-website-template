@@ -1,0 +1,16 @@
+#!/bin/sh
+# Hook pré-commit : bloque le commit si gitleaks trouve un secret dans les
+# fichiers indexés.
+#
+# Installation (une fois, à la racine du dépôt) :
+#   git config core.hooksPath tools/hooks
+# Prérequis : gitleaks >= 8.19 dans le PATH (https://github.com/gitleaks/gitleaks).
+# Contourner exceptionnellement : git commit --no-verify
+
+if ! command -v gitleaks >/dev/null 2>&1; then
+  echo "pre-commit : gitleaks introuvable dans le PATH, commit refusé." >&2
+  echo "Installe gitleaks ou contourne avec git commit --no-verify." >&2
+  exit 1
+fi
+
+exec gitleaks git --pre-commit --staged --redact --no-banner --config .gitleaks.toml

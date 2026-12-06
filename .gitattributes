@@ -1,0 +1,4 @@
+# Auto detect text files and perform LF normalization
+* text=auto
+# Scripts exécutés dans Linux (image Docker, VPS) : toujours en LF.
+*.sh text eol=lf

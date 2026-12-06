@@ -1,0 +1,20 @@
+/* Palette et typographie du site, partagées par le site (index.css) et
+   l'administration (admin/admin.css). */
+@theme {
+  --color-crimson: #c24009;
+  --color-crimson-dark: #9c3206;
+  --color-crimson-light: #dd5618;
+
+  --color-gold: #dd5618;
+  --color-gold-light: #ec8245;
+  --color-gold-dark: #a23f0e;
+
+  --color-dark-bg: #0a0a0b;
+  --color-dark-card: #131316;
+  --color-dark-border: #2a2a30;
+
+  --font-bebas: Bebas Neue, sans-serif;
+  --font-dm: DM Sans, sans-serif;
+
+  --background-image-gradient-radial: radial-gradient(var(--tw-gradient-stops));
+}

@@ -1,0 +1,26 @@
+name: Idea / feature request
+description: Suggest an improvement.
+labels: [enhancement]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for the idea! Note: the public site keeps its current design; design changes are best done in your own fork.
+        Français accepté.
+  - type: textarea
+    id: problem
+    attributes:
+      label: What problem would it solve?
+      description: Your use case, for your FiveM server or your team.
+    validations:
+      required: true
+  - type: textarea
+    id: solution
+    attributes:
+      label: What would you like?
+    validations:
+      required: true
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: Alternatives you considered

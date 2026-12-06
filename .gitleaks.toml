@@ -1,0 +1,17 @@
+# Configuration gitleaks du dépôt : règles par défaut.
+title = "gitleaks projet-6"
+
+[extend]
+useDefault = true
+
+# Aucune exception pour l'instant : les ID Discord réels ont été retirés du
+# code et des fichiers d'exemple (cf. tools/check-forbidden.mjs). Si une valeur
+# publique doit un jour être tolérée, ajouter une exception ciblée qui exige à
+# la fois le chemin ET la valeur exacte, par exemple :
+#
+# [[allowlists]]
+# description = "…"
+# condition = "AND"
+# regexTarget = "match"
+# paths = ['''^chemin/du/fichier$''']
+# regexes = ['''valeur-exacte''']

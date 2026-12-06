@@ -1,0 +1,12 @@
+// Composants d'interface de l'administration (React + Tailwind, sans kit UI).
+export { cx } from './cx'
+export { Button, type ButtonProps, type VarianteBouton } from './Button'
+export { Field, Input, Select, Switch, Textarea } from './Field'
+export { Alert, Badge, Card } from './Card'
+export { Dialog } from './Dialog'
+export { PanneauOnglet, Tabs, type Onglet } from './Tabs'
+export { Cell, Table } from './Table'
+export { ToastProvider, useToast } from './Toast'
+export { ImagePicker, type ImageChoix, type SourcesImages } from './ImagePicker'
+export { ListEditor } from './ListEditor'
+export { EmptyState } from './EmptyState'

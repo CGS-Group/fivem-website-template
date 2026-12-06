@@ -1,0 +1,30 @@
+# Contexte de build Docker : uniquement ce qui sert au build de l'image.
+.git
+.github
+.claude
+node_modules
+dist
+dist-ssr
+data
+server/generated
+tools
+docs
+*.md
+!src/**/*.md
+install.sh
+docker-compose*.yml
+railway.json
+.env
+.env.*
+!.env.example
+*.log
+.DS_Store
+# Données locales hors du dossier par défaut (DATA_DIR personnalisé) : jamais
+# dans le contexte de build, donc jamais dans une image.
+**/secrets.json
+*.db
+*.db-wal
+*.db-shm
+**/backups
+**/uploads
+.gitleaks-report*

@@ -1,0 +1,55 @@
+name: Bug report
+description: Something does not work as expected.
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for reporting! For a **security issue**, do not use this form: see SECURITY.md (private report).
+        Français accepté.
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened?
+      description: What you did, what you expected, what you got instead.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      placeholder: |
+        1. Go to /admin/...
+        2. Click on ...
+        3. See the error
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Version
+      description: Image tag (e.g. 1.0.0, latest) or commit.
+    validations:
+      required: true
+  - type: dropdown
+    id: deployment
+    attributes:
+      label: How do you run it?
+      options:
+        - docker run / docker compose
+        - install.sh (VPS with Caddy)
+        - Dokploy
+        - Coolify
+        - Pterodactyl
+        - Railway
+        - Node.js (npm start)
+        - Local development (npm run dev)
+        - Other
+    validations:
+      required: true
+  - type: textarea
+    id: logs
+    attributes:
+      label: Logs
+      description: Relevant lines from the server logs (docker compose logs site). Remove the setup code and any secret.
+      render: text
