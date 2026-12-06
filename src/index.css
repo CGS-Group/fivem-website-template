@@ -37,28 +37,6 @@
   }
 }
 
-@utility glass {
-  @apply backdrop-blur-md bg-white/5 border border-white/10;
-}
-
-@utility glass-dark {
-  @apply backdrop-blur-xl bg-black/60 border border-white/10;
-}
-
-@utility text-gradient-gold {
-  @apply bg-linear-to-r from-gold to-gold-light bg-clip-text text-transparent;
-}
-
-@utility glow-crimson {
-  box-shadow: 0 0 30px rgba(232, 130, 12, 0.5);
-}
-
-@utility glow-crimson-lg {
-  box-shadow:
-    0 0 60px rgba(232, 130, 12, 0.4),
-    0 0 120px rgba(232, 130, 12, 0.2);
-}
-
 @layer utilities {
   html {
     scroll-behavior: smooth;
@@ -129,6 +107,4 @@
   .skip-link:focus {
     top: 0;
   }
-
-  /* Glassmorphism utility */
 }
