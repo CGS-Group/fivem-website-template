@@ -13,8 +13,8 @@ import { lireTexteBorne } from './lecture-bornee.ts'
 /** Seul hôte interrogé. */
 export const HOTE_FIVEM = 'servers-frontend.fivem.net'
 /** Code cfx.re accepté (la fin de cfx.re/join/…). */
-export const RE_CODE_FIVEM = /^[a-z0-9]{4,10}$/
-export const DELAI_FIVEM_MS = 3_000
+const RE_CODE_FIVEM = /^[a-z0-9]{4,10}$/
+const DELAI_FIVEM_MS = 3_000
 export const DUREE_CACHE_STATUT_MS = 60_000
 /** Taille maximale lue (la réponse liste aussi les joueurs connectés). */
 const TAILLE_MAX_REPONSE = 2 * 1024 * 1024

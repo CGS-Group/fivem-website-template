@@ -7,7 +7,7 @@ import { createRequire } from 'node:module'
 import Database from 'better-sqlite3'
 import { log } from './log.ts'
 
-export const SAUVEGARDES_GARDEES = 5
+const SAUVEGARDES_GARDEES = 5
 
 /** Chemin du fichier SQLite à partir d'une adresse « file:… ». */
 export function cheminBase(url: string): string {

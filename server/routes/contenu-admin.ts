@@ -24,10 +24,10 @@ type Auteur = { id: string; name: string; image: string | null } | null
 const auteur = (u: Auteur) => (u ? { id: u.id, nom: u.name, image: u.image } : null)
 const SELECT_AUTEUR = { select: { id: true, name: true, image: true } } as const
 
-export const libelleSection = (cle: CleContenu) => champs.get(SCHEMAS[cle])?.label ?? cle
+const libelleSection = (cle: CleContenu) => champs.get(SCHEMAS[cle])?.label ?? cle
 
 /** Rôle minimum pour lire et modifier une section. */
-export const roleSection = (cle: CleContenu) => (cle === 'reglages' ? 'ADMIN' : 'EDITOR')
+const roleSection = (cle: CleContenu) => (cle === 'reglages' ? 'ADMIN' : 'EDITOR')
 
 export function routesContenuAdmin(db: Db, service: ServiceContenu, apresEcriture: () => void) {
   const app = new Hono<AppEnv>()

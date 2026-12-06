@@ -11,7 +11,7 @@ import { RESEAUX } from './reseaux'
 
 // ─── Métadonnées des champs (formulaires de l'administration) ────────────────
 
-export type TypeChamp =
+type TypeChamp =
   | 'texte'
   | 'texteLong'
   | 'lien'
@@ -53,10 +53,10 @@ function avecMeta<S extends z.ZodType>(schema: S, meta: MetaChamp): S {
 
 type Opts = { aide?: string; max?: number; min?: number }
 
-export const texte = (label: string, { aide, max = 300, min = 0 }: Opts = {}) =>
+const texte = (label: string, { aide, max = 300, min = 0 }: Opts = {}) =>
   avecMeta(z.string().min(min).max(max), { type: 'texte', label, aide })
 
-export const texteLong = (label: string, { aide, max = 4000 }: Opts = {}) =>
+const texteLong = (label: string, { aide, max = 4000 }: Opts = {}) =>
   avecMeta(z.string().max(max), { type: 'texteLong', label, aide })
 
 /** Liens spéciaux, résolus au rendu avec les réglages du site. */
@@ -80,7 +80,7 @@ export function lienValide(v: string): boolean {
   }
 }
 
-export const lien = (label: string, aide?: string) =>
+const lien = (label: string, aide?: string) =>
   avecMeta(z.string().refine(lienValide, 'lien invalide (https://…, /chemin, #ancre, mailto:…)'), {
     type: 'lien',
     label,
@@ -91,32 +91,32 @@ export const lien = (label: string, aide?: string) =>
  * Valeur d'image : image fournie avec le site (« asset:nom.webp »), média
  * téléversé (« /uploads/<32 hex>.webp ») ou fichier public (« /og-image.jpg »).
  */
-export function imageValide(v: string): boolean {
+function imageValide(v: string): boolean {
   if (v.startsWith('asset:')) return /^asset:[A-Za-z0-9_.-]{1,120}$/.test(v) && !v.includes('..')
   if (v.startsWith('/uploads/')) return /^\/uploads\/[a-f0-9]{32}\.webp$/.test(v)
   return /^\/[A-Za-z0-9_.-]{1,120}$/.test(v) && !v.includes('..')
 }
 
-export const image = (label: string, aide?: string) =>
+const image = (label: string, aide?: string) =>
   avecMeta(z.string().refine(imageValide, 'image invalide'), { type: 'image', label, aide })
 
 /** Image facultative (chaîne vide = aucune). */
-export const imageFacultative = (label: string, aide?: string) =>
+const imageFacultative = (label: string, aide?: string) =>
   avecMeta(z.string().refine((v) => v === '' || imageValide(v), 'image invalide'), { type: 'image', label, aide })
 
 /** Couleur CSS sûre (injectée dans des styles) : #rgb à #rrggbbaa, ou rgb()/rgba(). */
-export const RE_COULEUR =
+const RE_COULEUR =
   /^(#[0-9a-fA-F]{3,8}|rgba?\(\s*\d{1,3}\s*,\s*\d{1,3}\s*,\s*\d{1,3}\s*(,\s*(0|1|0?\.\d{1,3}))?\s*\))$/
 
-export const couleur = (label: string, aide?: string) =>
+const couleur = (label: string, aide?: string) =>
   avecMeta(z.string().regex(RE_COULEUR, 'couleur attendue (#rrggbb ou rgba(…))'), { type: 'couleur', label, aide })
 
-export const icone = (label: string) => avecMeta(z.enum(NOMS_ICONES), { type: 'icone', label })
+const icone = (label: string) => avecMeta(z.enum(NOMS_ICONES), { type: 'icone', label })
 
-export const nombre = (label: string, aide?: string) =>
+const nombre = (label: string, aide?: string) =>
   avecMeta(z.number().min(0).max(1_000_000_000), { type: 'nombre', label, aide })
 
-export const choix = <const T extends readonly [string, ...string[]]>(
+const choix = <const T extends readonly [string, ...string[]]>(
   label: string,
   options: { [K in keyof T]: { valeur: T[K]; label: string } },
 ) =>
@@ -126,10 +126,10 @@ export const choix = <const T extends readonly [string, ...string[]]>(
     options: options as readonly { valeur: string; label: string }[],
   })
 
-export const objet = <S extends z.ZodRawShape>(label: string, forme: S) =>
+const objet = <S extends z.ZodRawShape>(label: string, forme: S) =>
   avecMeta(z.object(forme), { type: 'objet', label })
 
-export const liste = <S extends z.ZodType>(
+const liste = <S extends z.ZodType>(
   label: string,
   element: S,
   meta: { titreElement?: string; libelleElement?: string; min?: number; max?: number; aide?: string } = {},
@@ -150,9 +150,8 @@ export const TiptapDocSchema = z
     content: z.array(z.unknown()).max(5000).optional(),
   })
   .passthrough()
-export type TiptapDoc = z.infer<typeof TiptapDocSchema>
 
-export const document = (label: string, profil: 'legal' | 'reglement', aide?: string) =>
+const document = (label: string, profil: 'legal' | 'reglement', aide?: string) =>
   avecMeta(TiptapDocSchema, { type: 'document', label, profil, aide })
 
 // ─── Réglages du site ────────────────────────────────────────────────────────
@@ -204,14 +203,14 @@ export const ReglagesSchema = objet('Réglages du site', {
 
 const lienNav = objet('Lien', { label: texte('Libellé', { max: 60 }), href: lien('Destination') })
 
-export const NavbarSchema = objet('Barre de navigation', {
+const NavbarSchema = objet('Barre de navigation', {
   liens: liste('Liens', lienNav, { titreElement: 'label', libelleElement: 'Lien', max: 8 }),
   boutonLabel: texte('Bouton (bureau)', { max: 40 }),
   boutonLabelMobile: texte('Bouton (mobile)', { max: 40 }),
   boutonHref: lien('Destination du bouton'),
 })
 
-export const HeroSchema = objet('Bandeau d\'accueil', {
+const HeroSchema = objet('Bandeau d\'accueil', {
   image: image('Image de fond', 'Les variantes mobile et tablette sont choisies automatiquement.'),
   logoAlt: texte('Texte alternatif du logo', { max: 160 }),
   surtitre: texte('Surtitre', { max: 120 }),
@@ -228,7 +227,7 @@ export const HeroSchema = objet('Bandeau d\'accueil', {
   defiler: texte('Indication de défilement', { max: 30 }),
 })
 
-export const FeaturesSchema = objet('Points forts', {
+const FeaturesSchema = objet('Points forts', {
   titreAccessible: texte('Titre (lu par les lecteurs d\'écran et les moteurs)', { max: 200 }),
   elements: liste(
     'Cartes',
@@ -264,9 +263,9 @@ const carrousel = (label: string) =>
     onglets: liste('Onglets', diapo, { titreElement: 'onglet', libelleElement: 'Onglet', min: 1, max: 8 }),
   })
 
-export const LoreSchema = carrousel('Côté légal')
-export const LegalIllegalSchema = carrousel('Côté détenu')
-export const ActivitiesSchema = carrousel('Activités')
+const LoreSchema = carrousel('Côté légal')
+const LegalIllegalSchema = carrousel('Côté détenu')
+const ActivitiesSchema = carrousel('Activités')
 
 const carteGalerie = objet('Carte', {
   titre: texte('Titre', { max: 60 }),
@@ -275,7 +274,7 @@ const carteGalerie = objet('Carte', {
   couleur: couleur('Couleur de la catégorie'),
 })
 
-export const GallerySchema = objet('Galerie', {
+const GallerySchema = objet('Galerie', {
   surtitre: texte('Surtitre', { max: 80 }),
   titre: texte('Titre', { max: 80 }),
   titreAccent: texte('Titre (deuxième ligne, en couleur)', { max: 80 }),
@@ -293,13 +292,13 @@ export const GallerySchema = objet('Galerie', {
   }),
 })
 
-export const SOURCES_STAT = [
+const SOURCES_STAT = [
   { valeur: 'joueurs', label: 'Joueurs en ligne (statut FiveM)' },
   { valeur: 'discord', label: 'Membres du Discord' },
   { valeur: 'fixe', label: 'Valeur fixe' },
 ] as const
 
-export const CtaSchema = objet('Appel à rejoindre', {
+const CtaSchema = objet('Appel à rejoindre', {
   image: image('Image de fond'),
   statistiques: liste(
     'Compteurs',
@@ -326,7 +325,7 @@ export const CtaSchema = objet('Appel à rejoindre', {
   hebergeLabel: texte('Mention de l\'hébergeur', { max: 40, aide: 'Suivie du nom de l\'hébergeur (réglages).' }),
 })
 
-export const FaqSchema = objet('Questions fréquentes', {
+const FaqSchema = objet('Questions fréquentes', {
   surtitre: texte('Surtitre', { max: 80 }),
   titre: texte('Titre', { max: 160 }),
   questions: liste(
@@ -349,7 +348,7 @@ const colonne = objet('Colonne', {
   liens: liste('Liens', lienNav, { titreElement: 'label', libelleElement: 'Lien', max: 8 }),
 })
 
-export const FooterSchema = objet('Pied de page', {
+const FooterSchema = objet('Pied de page', {
   marque: texte('Nom (début)', { max: 40 }),
   marqueAccent: texte('Nom (fin, en couleur)', { max: 40 }),
   accroche: texteLong('Accroche', { max: 300 }),
@@ -373,9 +372,9 @@ const pageLegale = (label: string) =>
     document: document('Contenu', 'legal', VARIABLES_LEGALES),
   })
 
-export const CguSchema = pageLegale('Conditions générales d\'utilisation')
-export const MentionsSchema = pageLegale('Mentions légales')
-export const ConfidentialiteSchema = pageLegale('Politique de confidentialité')
+const CguSchema = pageLegale('Conditions générales d\'utilisation')
+const MentionsSchema = pageLegale('Mentions légales')
+const ConfidentialiteSchema = pageLegale('Politique de confidentialité')
 
 // ─── Registre ────────────────────────────────────────────────────────────────
 
@@ -400,5 +399,3 @@ export type CleContenu = keyof typeof SCHEMAS
 export type Contenus = { [K in CleContenu]: z.infer<(typeof SCHEMAS)[K]> }
 
 export type Reglages = Contenus['reglages']
-export type Hero = Contenus['hero']
-export type PageLegale = Contenus['cgu']

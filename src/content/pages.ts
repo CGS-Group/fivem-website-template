@@ -15,7 +15,7 @@ export const SECTIONS_ACCUEIL = [
   'footer',
 ] as const satisfies readonly CleSection[]
 
-export const PAGES_LEGALES = {
+const PAGES_LEGALES = {
   '/cgu': 'cgu',
   '/mentions-legales': 'mentions-legales',
   '/confidentialite': 'confidentialite',

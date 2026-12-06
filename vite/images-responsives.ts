@@ -17,7 +17,7 @@ const ID_RESOLU = '\0' + ID_VIRTUEL
 const EXTENSIONS = /\.(webp|png|jpe?g)$/i
 
 /** Largeurs candidates ; une image n'est jamais agrandie. */
-export const LARGEURS = [160, 320, 640, 960, 1280, 1920, 2560] as const
+const LARGEURS = [160, 320, 640, 960, 1280, 1920, 2560] as const
 /** Petites largeurs gardées seulement pour les petites images (logo…). */
 const LARGEUR_MIN_PHOTO = 320
 const SEUIL_PETITE_IMAGE = 1000
@@ -46,7 +46,7 @@ interface ImageTraitee {
 }
 
 /** Largeurs produites pour une image de largeur `origine`. */
-export function largeursPour(origine: number): number[] {
+function largeursPour(origine: number): number[] {
   const min = origine <= SEUIL_PETITE_IMAGE ? 0 : LARGEUR_MIN_PHOTO
   const retenues: number[] = LARGEURS.filter((l) => l < origine && l >= min)
   const max = LARGEURS[LARGEURS.length - 1]

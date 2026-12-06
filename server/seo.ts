@@ -10,7 +10,7 @@ export interface EntreeSitemap {
   priority: string
 }
 
-export const ROUTES_SITEMAP: EntreeSitemap[] = [
+const ROUTES_SITEMAP: EntreeSitemap[] = [
   { path: '/', changefreq: 'weekly', priority: '1.0' },
   { path: '/reglement', changefreq: 'monthly', priority: '0.6' },
 ]

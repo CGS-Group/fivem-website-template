@@ -22,7 +22,7 @@ export interface OptionsMedias {
   limiteur: LimiteurDebit
 }
 
-export const urlMedia = (fileName: string) => `/uploads/${fileName}.webp`
+const urlMedia = (fileName: string) => `/uploads/${fileName}.webp`
 
 /** Adresses de médias citées par le contenu (brouillons et versions publiées). */
 async function mediasUtilises(db: Db): Promise<string> {

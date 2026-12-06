@@ -29,7 +29,7 @@ function normaliser(texte: string): string {
   return texte.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase()
 }
 
-export function termes(requete: string): string[] {
+function termes(requete: string): string[] {
   return [...new Set(normaliser(requete).split(/[^\p{L}\p{N}]+/u).filter((t) => t.length >= 2))].slice(0, 10)
 }
 
@@ -42,7 +42,7 @@ function occurrences(meule: string, aiguille: string): number {
 const MOTS_EXTRAIT = 22
 
 /** Extrait d'environ 22 mots autour du premier terme trouvé, termes en <b>. */
-export function extrait(texte: string, liste: string[]): string {
+function extrait(texte: string, liste: string[]): string {
   const mots = texte.split(/\s+/).filter(Boolean)
   const motsNorm = mots.map(normaliser)
   const contient = (i: number) => liste.some((t) => motsNorm[i]!.includes(t))

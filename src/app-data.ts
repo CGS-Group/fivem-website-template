@@ -15,7 +15,7 @@ export interface AppData {
   setup?: SetupState
 }
 
-export const APP_DATA_ID = 'app-data'
+const APP_DATA_ID = 'app-data'
 
 export const AppDataContext = createContext<AppData>({ site: DEFAULT_SITE_CONFIG } as AppData)
 

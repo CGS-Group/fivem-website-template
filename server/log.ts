@@ -6,7 +6,7 @@ type Niveau = 'info' | 'warn' | 'error'
 const CONTROLE = /[\u0000-\u001f\u007f-\u009f\u2028\u2029]/g
 
 /** Échappe les caractères de contrôle (« \n » devient « \u000a »). */
-export function neutraliser(texte: string): string {
+function neutraliser(texte: string): string {
   return texte.replace(CONTROLE, (c) => `\\u${c.charCodeAt(0).toString(16).padStart(4, '0')}`)
 }
 

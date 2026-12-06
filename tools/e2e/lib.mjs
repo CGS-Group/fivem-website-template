@@ -8,7 +8,7 @@ import path from 'node:path'
 import { spawn } from 'node:child_process'
 import { fileURLToPath } from 'node:url'
 
-export const TOOL_DIR = path.dirname(fileURLToPath(import.meta.url))
+const TOOL_DIR = path.dirname(fileURLToPath(import.meta.url))
 export const REPO_ROOT = path.resolve(TOOL_DIR, '..', '..')
 
 function portLibre() {
@@ -29,7 +29,8 @@ function portLibre() {
  * préalable. `env` : variables en plus (NODE_ENV=test pour la connexion
  * simulée).
  */
-export async function startAppServer({ root = REPO_ROOT, log = console.log, env = {} } = {}) {
+export async function startAppServer({ env = {} } = {}) {
+  const root = REPO_ROOT
   const entree = path.join(root, 'dist', 'server', 'index.js')
   if (!fs.existsSync(entree)) {
     throw new Error(`Aucun build trouvé (${path.relative(root, entree)} manquant). Lance d'abord « npm run build ».`)
@@ -58,7 +59,7 @@ export async function startAppServer({ root = REPO_ROOT, log = console.log, env 
     try {
       const res = await fetch(`${url}/api/health`)
       if (res.ok) {
-        log(`Serveur de l'application démarré (${url}, données dans ${dataDir})`)
+        console.log(`Serveur de l'application démarré (${url}, données dans ${dataDir})`)
         return { url, close }
       }
     } catch {

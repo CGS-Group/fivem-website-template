@@ -3,8 +3,8 @@
 import type { Db } from './db.ts'
 import { log } from './log.ts'
 
-export type ActionJournal = 'CREATED' | 'UPDATED' | 'PUBLISHED' | 'DELETED' | 'RESTORED' | 'ROLE_CHANGED'
-export type EntiteJournal = 'USER' | 'SETTINGS' | 'CONTENT' | 'MEDIA' | 'REGULATION_CATEGORY' | 'REGULATION_PAGE'
+type ActionJournal = 'CREATED' | 'UPDATED' | 'PUBLISHED' | 'DELETED' | 'RESTORED' | 'ROLE_CHANGED'
+type EntiteJournal = 'USER' | 'SETTINGS' | 'CONTENT' | 'MEDIA' | 'REGULATION_CATEGORY' | 'REGULATION_PAGE'
 
 export interface EntreeJournal {
   action: ActionJournal

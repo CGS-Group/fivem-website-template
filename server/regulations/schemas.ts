@@ -1,9 +1,9 @@
 // Schémas de validation du règlement.
 import { z } from 'zod'
-import { TiptapDocSchema, type TiptapDoc } from '../../src/content/schemas.ts'
+import { TiptapDocSchema } from '../../src/content/schemas.ts'
 
 /** Document Tiptap : schéma partagé avec le contenu du site (src/content/schemas.ts). */
-export { TiptapDocSchema, type TiptapDoc }
+export { TiptapDocSchema }
 /** Slug d'URL : minuscules, chiffres, tirets. */
 const SlugSchema = z
   .string()
@@ -49,7 +49,7 @@ export const RegulationPageUpdateSchema = RegulationPageCreateSchema.partial().e
 // ─── Réordonnancement ────────────────────────────────────────────────────────
 
 /** Pages déplacées au plus en une fois (une transaction : pas de requête géante). */
-export const REORDRE_PAGES_MAX = 2000
+const REORDRE_PAGES_MAX = 2000
 
 export const RegulationReorderSchema = z.object({
   categories: z

@@ -24,7 +24,7 @@ export const LIMITES = {
 }
 
 /** Hôtes d'iframe autorisés : les mêmes que la directive frame-src de la CSP. */
-export const HOTES_EMBED = new Set(['www.youtube.com', 'youtube.com', 'www.youtube-nocookie.com', 'youtube-nocookie.com'])
+const HOTES_EMBED = new Set(['www.youtube.com', 'youtube.com', 'www.youtube-nocookie.com', 'youtube-nocookie.com'])
 const FOURNISSEURS_EMBED = new Set(['youtube'])
 const VARIANTES_CALLOUT = new Set(['info', 'warning', 'danger', 'success', 'tip'])
 

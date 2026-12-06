@@ -40,7 +40,7 @@ interface RevisionPage {
 }
 
 /** Slug d'URL à partir d'un titre (« Règles générales » → « regles-generales »). */
-export function slugifier(texte: string): string {
+function slugifier(texte: string): string {
   return texte
     .normalize('NFD')
     .replace(/[̀-ͯ]/g, '')

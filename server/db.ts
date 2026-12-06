@@ -41,7 +41,7 @@ class Verrou {
  * que `tx` (un appel à `db` attendrait la fin de la transaction, jusqu'au délai
  * d'expiration de Prisma).
  */
-export function serialiserAdaptateur(fabrique: Fabrique): Fabrique {
+function serialiserAdaptateur(fabrique: Fabrique): Fabrique {
   const connecter = fabrique.connect.bind(fabrique)
   return Object.assign(Object.create(fabrique) as Fabrique, {
     async connect(): Promise<Adaptateur> {

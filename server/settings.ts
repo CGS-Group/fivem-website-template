@@ -12,7 +12,7 @@ export const CLES = {
   setupOwner: 'setup.owner',
 } as const
 
-export async function lireReglage<T = unknown>(db: Db, cle: string): Promise<T | null> {
+async function lireReglage<T = unknown>(db: Db, cle: string): Promise<T | null> {
   const ligne = await db.setting.findUnique({ where: { key: cle } })
   return (ligne?.value as T | undefined) ?? null
 }
