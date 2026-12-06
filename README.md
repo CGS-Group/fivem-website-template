@@ -242,9 +242,19 @@ npm run dev          # http://localhost:3000 (Vite + server, hot reload)
 | `npm start` | Runs the production build (zero variables needed) |
 | `npm test` | Server tests (Vitest) |
 | `npm run typecheck` | TypeScript check |
-| `npm run check:forbidden` | Guard against hard-coded values of the original deployment |
+| `cd tools/e2e && npm run admin-e2e` | Admin panel end-to-end run (Playwright, see below) |
 
-Local data goes to `./data` (git-ignored). Visual regression and end-to-end tools live in `tools/visual` (`npm install && npx playwright install chromium`, then `npm run compare` or `npm run admin-e2e` after `npm run build`).
+Local data goes to `./data` (git-ignored).
+
+`tools/e2e` holds the end-to-end run of the admin panel. It has its own `package.json` (Playwright only), so the app itself does not depend on it. It starts the production build on a free port with a temporary `DATA_DIR`, signs in as a simulated OWNER (test mode only, `NODE_ENV=test`), then edits and publishes the banner title and checks it on the public site, restores a version, uploads an image and checks it is served as WebP, saves the site address, creates and publishes a rules page, and fails on any browser console error. It writes no screenshots.
+
+```sh
+npm run build
+cd tools/e2e
+npm install
+npx playwright install chromium
+npm run admin-e2e
+```
 
 Contributions are welcome: see [CONTRIBUTING.md](CONTRIBUTING.md).
 

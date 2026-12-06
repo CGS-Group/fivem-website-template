@@ -31,17 +31,16 @@ npm run dev     # http://localhost:3000
 npm run typecheck
 npm test
 npm run build
-npm run check:forbidden
 ```
 
-If you touched the public pages, also run the visual comparison (`cd tools/visual && npm install && npx playwright install chromium && npm run compare`, after `npm run build`). If you touched the admin panel, run `npm run admin-e2e` in the same folder.
+If you touched the admin panel, also run the end-to-end run (after `npm run build`): `cd tools/e2e && npm install && npx playwright install chromium && npm run admin-e2e`.
 
 ### Conventions
 
 - TypeScript strict, React 19 function components, Tailwind CSS. No new dependency without a good reason (say why in the pull request).
 - The code and its comments are in French, as is the admin panel; public documentation is in English and French.
 - Every admin API route checks the role on the server side and is listed in the authorization matrix (`server/admin.test.ts`).
-- Never commit secrets, real Discord IDs or the addresses of a real deployment (`npm run check:forbidden` and gitleaks guard this).
+- Never commit secrets, real Discord IDs or the addresses of a real deployment (gitleaks guards against secrets).
 - One topic per pull request, with a clear description of what changes and how you tested it.
 
 By contributing, you agree that your contribution is released under the [license of the project](LICENSE) (MIT with the Commons Clause) and that you follow our [Code of Conduct](CODE_OF_CONDUCT.md).
@@ -54,6 +53,6 @@ Merci de votre intérêt ! Signalements de bugs, idées et pull requests sont bi
 - **Failles de sécurité** : jamais dans une issue publique, voir [SECURITY.md](SECURITY.md).
 - **Gros changements** : ouvrez d'abord une issue pour en discuter.
 - Règle du projet : le site public garde le même rendu ; un changement de design a sa place dans votre fork.
-- Avant une pull request : `npm run typecheck`, `npm test`, `npm run build`, `npm run check:forbidden` (et la comparaison visuelle ou le parcours de l'administration dans `tools/visual` si vous y avez touché).
+- Avant une pull request : `npm run typecheck`, `npm test`, `npm run build` (et le parcours de bout en bout de l'administration dans `tools/e2e` si vous y avez touché : `npm install && npx playwright install chromium && npm run admin-e2e`).
 - Le code, ses commentaires et l'administration sont en français ; la documentation publique est en anglais et en français.
 - En contribuant, vous acceptez que votre contribution soit publiée sous [la licence du projet](LICENSE) (MIT avec la Commons Clause) et vous respectez notre [code de conduite](CODE_OF_CONDUCT.md).
