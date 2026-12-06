@@ -31,6 +31,13 @@ describe('schémas et contenu par défaut', () => {
     expect(completer({ a: [1, 2], b: { c: 1, d: 2 } }, { a: [3], b: { c: 5 } })).toEqual({ a: [3], b: { c: 5, d: 2 } })
   })
 
+  it('un champ retiré du schéma (ex. reglages.boutique) reste toléré puis ignoré', () => {
+    const r = validerContenu('reglages', { ...DEFAULTS.reglages, nom: 'Mon serveur', boutique: 'https://boutique.example.com' })
+    expect(r.ok).toBe(true)
+    expect(r.ok && r.data.nom).toBe('Mon serveur')
+    expect(r.ok && 'boutique' in r.data).toBe(false)
+  })
+
   it('refuse un lien dangereux, une image inconnue ou un texte trop long', () => {
     const lien = validerContenu('hero', { boutonDiscordHref: 'javascript:alert(1)' })
     expect(lien.ok).toBe(false)
@@ -173,5 +180,14 @@ describe('publication du contenu', () => {
     await envoyer('/api/admin/contenu/faq/publier', { data: DEFAULTS.faq }) // … une publication purge
     const publique = await (await app.request('/api/public/contenu?cles=hero')).json()
     expect(publique.sections.hero).toEqual(DEFAULTS.hero)
+  })
+
+  it('des réglages publiés avec l\'ancien champ boutique restent affichés, sans ce champ', async () => {
+    const enBase = { ...DEFAULTS.reglages, nom: 'Serveur enregistré', boutique: 'https://boutique.example.com' }
+    await db.contentSection.upsert({ where: { key: 'reglages' }, create: { key: 'reglages', published: enBase }, update: { published: enBase } })
+    await envoyer('/api/admin/contenu/faq/publier', { data: DEFAULTS.faq }) // purge le cache
+    const page = await (await app.request('/')).text()
+    expect(page).toContain('Serveur enregistré')
+    expect(page).not.toContain('boutique.example.com')
   })
 })

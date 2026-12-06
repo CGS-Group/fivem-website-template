@@ -36,7 +36,6 @@ export const DEFAULTS: Contenus = {
       { reseau: 'top-serveurs', url: 'https://top-serveurs.net/gta/brawlingblock' },
       { reseau: 'instagram', url: 'https://www.instagram.com/brawlingblock/' },
     ],
-    boutique: 'https://brawlingblock.tebex.io',
     contact: 'contact@example.com',
     domaine: DEMO.domaine,
     hebergeur: { ...DEMO.hebergeur },

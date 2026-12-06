@@ -173,7 +173,6 @@ export const ReglagesSchema = objet('Réglages du site', {
   favicon: imageFacultative('Icône du site (favicon)', 'Vide : les icônes fournies avec le site (dossier public).'),
   discord: lien('Invitation Discord', 'Lien des boutons « Discord » ; le nombre de membres en est déduit.'),
   reseaux: liste('Réseaux sociaux', reseau, { titreElement: 'reseau', libelleElement: 'Réseau', max: 8 }),
-  boutique: lien('Boutique'),
   contact: texte('Adresse e-mail de contact', { max: 200, aide: 'Variable {{contact}} des pages légales.' }),
   domaine: texte('Nom de domaine affiché', { max: 200, aide: 'Variable {{domaine}} des pages légales.' }),
   hebergeur: objet('Hébergeur affiché', {

@@ -139,7 +139,7 @@ Ensuite, `/setup` est fermé définitivement et l'administration est sur `/admin
 
 ### Depuis l'administration (sans code)
 
-Commencez par **Administration › Réglages du site** : nom du serveur, logo, favicon, invitation Discord, réseaux sociaux, boutique, e-mail de contact, code du serveur FiveM (`cfx.re/join/xxxxxx`), textes de référencement et image de partage. Modifiez ensuite chaque section de l'accueil, le règlement et les pages légales. Chaque modification reste un brouillon jusqu'à **Publier** ; les versions précédentes peuvent être restaurées.
+Commencez par **Administration › Réglages du site** : nom du serveur, logo, favicon, invitation Discord, réseaux sociaux, e-mail de contact, code du serveur FiveM (`cfx.re/join/xxxxxx`), textes de référencement et image de partage. Modifiez ensuite chaque section de l'accueil, le règlement et les pages légales. Chaque modification reste un brouillon jusqu'à **Publier** ; les versions précédentes peuvent être restaurées.
 
 Un compte qui se connecte avec Discord n'a accès à rien tant que vous ne lui donnez pas un rôle dans **Administration › Utilisateurs** (éditeur ou administrateur), ou qu'il n'est pas listé dans `ADMIN_DISCORD_IDS`, ou qu'un rôle de votre serveur Discord n'est pas associé (`DISCORD_GUILD_ID` + `DISCORD_ADMIN_ROLE_ID` / `DISCORD_EDITOR_ROLE_ID`).
 
