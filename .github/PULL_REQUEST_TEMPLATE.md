@@ -7,9 +7,7 @@
 - [ ] `npm run typecheck`
 - [ ] `npm test`
 - [ ] `npm run build`
-- [ ] `npm run check:forbidden`
-- [ ] Visual comparison (`tools/visual`, `npm run compare`) if public pages changed
-- [ ] Admin end-to-end run (`tools/visual`, `npm run admin-e2e`) if the admin panel changed
+- [ ] Admin end-to-end run (`tools/e2e`, `npm run admin-e2e`) if the admin panel changed
 
 ## Checklist
 

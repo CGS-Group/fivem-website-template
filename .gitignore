@@ -26,16 +26,12 @@ Thumbs.db
 # Claude
 .claude/
 
-# Outillage de régression visuelle
-tools/visual/node_modules/
-tools/visual/output/
+# Parcours de bout en bout de l'administration
+tools/e2e/node_modules/
+tools/e2e/output/
 
 # Données locales (base SQLite, sauvegardes, secrets générés)
 data/
 
 # Client Prisma généré (npm install / prisma generate)
 server/generated/
-
-# Mesures Lighthouse
-tools/perf/node_modules/
-tools/perf/output/

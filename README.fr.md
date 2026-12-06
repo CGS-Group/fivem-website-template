@@ -240,9 +240,19 @@ npm run dev          # http://localhost:3000 (Vite + serveur, rechargement à ch
 | `npm start` | Lance le build de production (aucune variable nécessaire) |
 | `npm test` | Tests du serveur (Vitest) |
 | `npm run typecheck` | Vérification TypeScript |
-| `npm run check:forbidden` | Garde-fou contre les valeurs figées du déploiement d'origine |
+| `cd tools/e2e && npm run admin-e2e` | Parcours de bout en bout de l'administration (Playwright, voir plus bas) |
 
-Les données locales vont dans `./data` (ignoré par git). Les outils de régression visuelle et de parcours de bout en bout sont dans `tools/visual` (`npm install && npx playwright install chromium`, puis `npm run compare` ou `npm run admin-e2e` après `npm run build`).
+Les données locales vont dans `./data` (ignoré par git).
+
+`tools/e2e` contient le parcours de bout en bout de l'administration. Il a son propre `package.json` (Playwright seul) : l'application n'en dépend pas. Il démarre le build de production sur un port libre avec un `DATA_DIR` temporaire, se connecte en OWNER simulé (mode test uniquement, `NODE_ENV=test`), puis modifie et publie le titre du bandeau et le vérifie sur le site public, restaure une version, envoie une image et vérifie qu'elle est servie en WebP, enregistre l'adresse du site, crée et publie une page du règlement, et échoue à la moindre erreur dans la console du navigateur. Il n'écrit aucune capture d'écran.
+
+```sh
+npm run build
+cd tools/e2e
+npm install
+npx playwright install chromium
+npm run admin-e2e
+```
 
 Les contributions sont bienvenues : voir [CONTRIBUTING.md](CONTRIBUTING.md).
 
