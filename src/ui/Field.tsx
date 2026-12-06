@@ -11,11 +11,9 @@ export interface ChampProps {
   /** Contrôle à afficher, qui reçoit l'id et les attributs d'accessibilité. */
   children: (attrs: { id: string; 'aria-describedby'?: string; 'aria-invalid'?: true }) => ReactNode
   className?: string
-  /** Élément à droite du libellé (compteur, bouton). */
-  extra?: ReactNode
 }
 
-export function Field({ label, aide, erreur, children, className, extra }: ChampProps) {
+export function Field({ label, aide, erreur, children, className }: ChampProps) {
   const id = useId()
   const idAide = aide ? `${id}-aide` : undefined
   const idErreur = erreur ? `${id}-erreur` : undefined
@@ -26,7 +24,6 @@ export function Field({ label, aide, erreur, children, className, extra }: Champ
         <label htmlFor={id} className="text-[13px] font-medium text-white/80">
           {label}
         </label>
-        {extra}
       </div>
       {children({ id, 'aria-describedby': decrit, 'aria-invalid': erreur ? true : undefined })}
       {aide ? (
@@ -72,11 +69,10 @@ export interface SwitchProps {
   onChange: (valeur: boolean) => void
   label: ReactNode
   description?: ReactNode
-  disabled?: boolean
 }
 
 /** Interrupteur (role="switch") avec son libellé cliquable. */
-export function Switch({ checked, onChange, label, description, disabled }: SwitchProps) {
+export function Switch({ checked, onChange, label, description }: SwitchProps) {
   const id = useId()
   return (
     <div className="flex items-start gap-3">
@@ -85,10 +81,9 @@ export function Switch({ checked, onChange, label, description, disabled }: Swit
         type="button"
         role="switch"
         aria-checked={checked}
-        disabled={disabled}
         onClick={() => onChange(!checked)}
         className={cx(
-          'relative mt-0.5 inline-flex h-5 w-9 shrink-0 items-center rounded-full transition-colors disabled:opacity-40',
+          'relative mt-0.5 inline-flex h-5 w-9 shrink-0 items-center rounded-full transition-colors',
           checked ? 'bg-crimson' : 'bg-white/15',
         )}
       >
