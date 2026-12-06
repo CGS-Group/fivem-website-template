@@ -1,18 +1,17 @@
 // Parcours de bout en bout de l'administration (Playwright, build de
 // production, base temporaire) : connexion simulée OWNER (NODE_ENV=test
 // seulement), modification et publication du titre du bandeau d'accueil,
-// vérification sur le site public, envoi d'une image, restauration d'une
-// version. Captures des écrans (bureau et mobile) dans admin-captures/,
-// non comparées : elles servent à la relecture.
+// vérification sur le site public, restauration d'une version, envoi d'une
+// image servie en WebP, adresse du site, page du règlement créée et publiée,
+// puis visite des autres écrans (bureau et mobile). Échoue à la moindre
+// erreur dans la console du navigateur. Aucune capture d'écran n'est écrite.
 //
-//   npm run build && cd tools/visual && npm run admin-e2e
-import fs from 'node:fs'
+//   npm run build && cd tools/e2e && npm run admin-e2e
 import path from 'node:path'
 import assert from 'node:assert/strict'
 import { chromium } from 'playwright'
-import { REPO_ROOT, TOOL_DIR, startAppServer } from './lib.mjs'
+import { REPO_ROOT, startAppServer } from './lib.mjs'
 
-const SORTIE = path.join(TOOL_DIR, 'admin-captures')
 const IMAGE = path.join(REPO_ROOT, 'src', 'assets', 'logosf.png')
 const TITRE_1 = 'TITRE MODIFIÉ'
 const TITRE_2 = 'DEUXIÈME VERSION'
@@ -38,12 +37,6 @@ async function contexte(browser, base, mobile) {
   return ctx
 }
 
-async function capture(page, nom, { pleine = false } = {}) {
-  await page.waitForTimeout(250)
-  await page.screenshot({ path: path.join(SORTIE, `${nom}.jpg`), type: 'jpeg', quality: 80, fullPage: pleine, animations: 'disabled', caret: 'hide' })
-  console.log(`    capture ${nom}.jpg`)
-}
-
 /** Attend que l'aperçu (iframe) ait rendu la section. */
 const apercuPret = (page) => page.frameLocator('iframe[title^="Aperçu"]').locator('section, nav, footer').first().waitFor({ timeout: 15000 })
 
@@ -61,10 +54,8 @@ async function titrePublic(page, base) {
 
 const { url, close } = await startAppServer({ env: { NODE_ENV: 'test' } })
 const base = new URL(url)
-fs.rmSync(SORTIE, { recursive: true, force: true })
-fs.mkdirSync(SORTIE, { recursive: true })
 const browser = await chromium.launch({ args: ['--force-color-profile=srgb', '--hide-scrollbars'] })
-let erreurs = []
+const erreurs = []
 
 try {
   // ─── Bureau ────────────────────────────────────────────────────────────────
@@ -76,7 +67,6 @@ try {
   await page.goto(`${url}/api/test/connexion?role=OWNER&retour=/admin`)
   await page.getByRole('heading', { name: 'Bonjour Test OWNER' }).waitFor()
   etape('connexion simulée OWNER')
-  await capture(page, 'bureau--tableau-de-bord')
 
   // Modifier le titre du bandeau, vérifier l'aperçu, publier.
   await page.goto(`${url}/admin/contenu/hero`)
@@ -84,7 +74,6 @@ try {
   await champTitre.fill(TITRE_1)
   await page.frameLocator('iframe[title^="Aperçu"]').getByText(TITRE_1).first().waitFor({ timeout: 15000 })
   etape("titre modifié, visible dans l'aperçu")
-  await capture(page, 'bureau--editeur-bandeau')
   assert.ok(!(await titrePublic(page, base)).includes(TITRE_1), 'le site ne doit pas changer avant la publication')
   await publier(page)
   assert.ok((await titrePublic(page, base)).includes(TITRE_1), 'le site public doit afficher le nouveau titre')
@@ -97,7 +86,6 @@ try {
   await page.getByRole('button', { name: 'Versions' }).click()
   const versions = page.getByRole('dialog')
   await versions.getByRole('button', { name: 'Restaurer' }).first().click()
-  await capture(page, 'bureau--versions')
   await versions.getByRole('button', { name: 'Confirmer la restauration' }).click()
   await page.getByText('Version restaurée et publiée.').waitFor()
   const apresRestauration = await titrePublic(page, base)
@@ -120,14 +108,12 @@ try {
   assert.equal(fichier.headers()['content-type'], 'image/webp')
   assert.equal(fichier.headers()['x-content-type-options'], 'nosniff')
   etape('image envoyée, convertie en WebP et servie')
-  await capture(page, 'bureau--medias')
 
   // Choisir l'image envoyée comme fond du bandeau (sélecteur d'image).
   await page.goto(`${url}/admin/contenu/hero`)
   await page.getByRole('button', { name: 'Image de fond' }).click()
   await page.getByRole('dialog').getByRole('tab', { name: 'Médias envoyés' }).click()
   await page.getByRole('dialog').getByText('logosf.png').waitFor()
-  await capture(page, 'bureau--choix-image')
   await page.getByRole('dialog').getByText('logosf.png').click()
   assert.match(await page.getByText(/^\/uploads\/[a-f0-9]{32}\.webp$/).textContent(), /^\/uploads\//)
   etape("sélecteur d'image : média choisi")
@@ -137,7 +123,6 @@ try {
   await page.goto(`${url}/admin/reglages`)
   await page.getByRole('heading', { name: 'Réglages du site' }).waitFor()
   await apercuPret(page)
-  await capture(page, 'bureau--reglages')
 
   // Adresse du site (carte sous les réglages) : enregistrée telle quelle.
   const carteAdresse = page.getByRole('heading', { name: 'Adresse du site' })
@@ -146,17 +131,14 @@ try {
   await page.getByRole('button', { name: "Enregistrer l'adresse" }).click()
   await page.getByText('Adresse du site enregistrée.').waitFor()
   etape('adresse du site enregistrée')
-  await capture(page, 'bureau--adresse-site')
 
   await page.goto(`${url}/admin/contenu/features`)
   await page.getByRole('button', { name: /^1/ }).first().click()
   await apercuPret(page)
-  await capture(page, 'bureau--editeur-liste')
 
   await page.goto(`${url}/admin/contenu/cgu`)
   await page.locator('.ProseMirror').first().waitFor()
   await apercuPret(page)
-  await capture(page, 'bureau--page-legale')
 
   // Règlement : catégorie et page créées par l'interface.
   await page.goto(`${url}/admin/reglement`)
@@ -175,38 +157,30 @@ try {
   const reglement = await page.request.get(new URL('/api/public/regulations/regles-generales/respect-et-fair-play', base).toString())
   assert.equal(reglement.status(), 200)
   etape('règlement : catégorie et page créées, page publiée')
-  await capture(page, 'bureau--reglement')
 
   await page.goto(`${url}/admin/utilisateurs`)
   await page.getByRole('table').waitFor()
-  await capture(page, 'bureau--utilisateurs')
 
   await page.goto(`${url}/admin/journal`)
   await page.getByRole('table').waitFor()
-  await capture(page, 'bureau--journal')
   await ctx.close()
 
   // ─── Mobile ────────────────────────────────────────────────────────────────
   const ctxm = await contexte(browser, base, true)
   const m = await ctxm.newPage()
   m.on('pageerror', (e) => erreurs.push(`${m.url()} : ${e.message}`))
+  m.on('console', (msg) => msg.type() === 'error' && !/blockedbyclient|ERR_BLOCKED/.test(msg.text()) && erreurs.push(`${m.url()} : ${msg.text()}`))
   await m.goto(`${url}/api/test/connexion?role=OWNER&retour=/admin`)
   await m.getByRole('heading', { name: 'Bonjour Test OWNER' }).waitFor()
-  await capture(m, 'mobile--tableau-de-bord')
   await m.getByRole('button', { name: 'Ouvrir le menu' }).click()
-  await capture(m, 'mobile--menu')
   await m.locator('#menu-admin').getByRole('link', { name: "Bandeau d'accueil", exact: true }).click()
   await m.getByLabel('Titre', { exact: true }).waitFor()
-  await capture(m, 'mobile--editeur-bandeau')
   await m.getByRole('tab', { name: 'Aperçu' }).first().click()
   await m.frameLocator('iframe[title^="Aperçu"]').getByText(TITRE_1).first().waitFor({ timeout: 15000 })
-  await capture(m, 'mobile--apercu')
   await m.goto(`${url}/admin/medias`)
   await m.getByText('logosf.png').first().waitFor()
-  await capture(m, 'mobile--medias')
   await m.goto(`${url}/admin/reglement`)
   await m.locator('.ProseMirror').waitFor()
-  await capture(m, 'mobile--reglement')
   await ctxm.close()
 
   if (erreurs.length) {

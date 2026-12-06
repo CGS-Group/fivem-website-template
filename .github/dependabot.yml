@@ -4,8 +4,7 @@ updates:
   - package-ecosystem: npm
     directories:
       - /
-      - /tools/visual
-      - /tools/perf
+      - /tools/e2e
     schedule:
       interval: weekly
     open-pull-requests-limit: 5
