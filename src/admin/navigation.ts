@@ -22,7 +22,7 @@ import {
 import { champs, SCHEMAS, type CleContenu } from '../content/schemas'
 import type { Role } from './types'
 
-export const RANG: Record<Role, number> = { USER: 0, EDITOR: 1, ADMIN: 2, OWNER: 3 }
+const RANG: Record<Role, number> = { USER: 0, EDITOR: 1, ADMIN: 2, OWNER: 3 }
 export const aLeRole = (role: Role, minimum: Role) => RANG[role] >= RANG[minimum]
 
 export const libelleSection = (cle: CleContenu) => champs.get(SCHEMAS[cle])?.label ?? cle
@@ -45,8 +45,8 @@ export const ICONES_SECTIONS: Record<CleContenu, LucideIcon> = {
 }
 
 /** Sections de la page d'accueil, dans l'ordre d'affichage. */
-export const SECTIONS_SITE: CleContenu[] = ['navbar', 'hero', 'features', 'lore', 'legal-illegal', 'activities', 'gallery', 'cta', 'faq', 'footer']
-export const PAGES_LEGALES: CleContenu[] = ['cgu', 'mentions-legales', 'confidentialite']
+const SECTIONS_SITE: CleContenu[] = ['navbar', 'hero', 'features', 'lore', 'legal-illegal', 'activities', 'gallery', 'cta', 'faq', 'footer']
+const PAGES_LEGALES: CleContenu[] = ['cgu', 'mentions-legales', 'confidentialite']
 
 /** Chemin public où voir une section. */
 export const CHEMIN_PUBLIC: Partial<Record<CleContenu, string>> = {
@@ -57,7 +57,7 @@ export const CHEMIN_PUBLIC: Partial<Record<CleContenu, string>> = {
 
 export const cheminEdition = (cle: CleContenu) => (cle === 'reglages' ? '/admin/reglages' : `/admin/contenu/${cle}`)
 
-export interface LienNav {
+interface LienNav {
   href: string
   label: string
   icone: LucideIcon

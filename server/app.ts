@@ -59,7 +59,7 @@ const TAILLE_MAX_CORPS = 1024 * 1024
 const FICHIER_NON_SERVI = /(?:^|\/)\.|\.(?:br|gz)$/i
 
 /** Adresse ajoutée par le proxy le plus proche (dernière valeur de X-Forwarded-For). */
-export function ipDuProxy(entete: string | undefined): string | undefined {
+function ipDuProxy(entete: string | undefined): string | undefined {
   return (
     entete
       ?.split(',')

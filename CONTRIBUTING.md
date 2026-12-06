@@ -25,6 +25,8 @@ npm install
 npm run dev     # http://localhost:3000
 ```
 
+Optional but recommended: block commits that contain a secret, before they reach your public fork. Install [gitleaks](https://github.com/gitleaks/gitleaks) (8.19 or later), then run once `git config core.hooksPath tools/hooks`.
+
 ### Before opening a pull request
 
 ```sh
@@ -52,6 +54,7 @@ Merci de votre intérêt ! Signalements de bugs, idées et pull requests sont bi
 - **Bugs et idées** : ouvrez une [issue](https://github.com/CGS-Group/fivem-website-template/issues/new/choose) avec le modèle adapté, après avoir cherché parmi les issues existantes.
 - **Failles de sécurité** : jamais dans une issue publique, voir [SECURITY.md](SECURITY.md).
 - **Gros changements** : ouvrez d'abord une issue pour en discuter.
+- Facultatif mais conseillé : bloquer tout commit qui contient un secret, avant qu'il n'atteigne votre fork public. Installez [gitleaks](https://github.com/gitleaks/gitleaks) (8.19 ou plus), puis lancez une fois `git config core.hooksPath tools/hooks`.
 - Règle du projet : le site public garde le même rendu ; un changement de design a sa place dans votre fork.
 - Avant une pull request : `npm run typecheck`, `npm test`, `npm run build` (et le parcours de bout en bout de l'administration dans `tools/e2e` si vous y avez touché : `npm install && npx playwright install chromium && npm run admin-e2e`).
 - Le code, ses commentaires et l'administration sont en français ; la documentation publique est en anglais et en français.

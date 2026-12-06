@@ -38,14 +38,9 @@ export function Badge({ children, ton = 'neutre' }: { children: ReactNode; ton?:
   return <span className={cx('inline-flex items-center rounded-full px-2 py-0.5 text-[11px] font-semibold tracking-wide', style)}>{children}</span>
 }
 
-/** Message dans la page (information, erreur, succès). */
-export function Alert({ children, ton = 'info' }: { children: ReactNode; ton?: 'info' | 'erreur' | 'succes' }) {
-  const style =
-    ton === 'erreur'
-      ? 'border-red-400/40 bg-red-500/10 text-red-100'
-      : ton === 'succes'
-        ? 'border-green-400/40 bg-green-500/10 text-green-50'
-        : 'border-white/10 bg-white/[0.04] text-white/70'
+/** Message dans la page (information ou erreur). */
+export function Alert({ children, ton = 'info' }: { children: ReactNode; ton?: 'info' | 'erreur' }) {
+  const style = ton === 'erreur' ? 'border-red-400/40 bg-red-500/10 text-red-100' : 'border-white/10 bg-white/[0.04] text-white/70'
   return (
     <div role={ton === 'erreur' ? 'alert' : undefined} className={cx('rounded-lg border px-4 py-3 text-sm', style)}>
       {children}

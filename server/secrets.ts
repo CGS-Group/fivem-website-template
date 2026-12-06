@@ -27,13 +27,13 @@ export interface Secrets {
 // Alphabet sans caractères ambigus (0/O, 1/I/L).
 const ALPHABET = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789'
 
-export function genererCodeInstallation(): string {
+function genererCodeInstallation(): string {
   let code = ''
   for (let i = 0; i < 8; i++) code += ALPHABET[randomInt(ALPHABET.length)]
   return `${code.slice(0, 4)}-${code.slice(4)}`
 }
 
-export function genererAuthSecret(): string {
+function genererAuthSecret(): string {
   return randomBytes(32).toString('base64url')
 }
 

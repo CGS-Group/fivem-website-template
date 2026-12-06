@@ -28,7 +28,7 @@ import { estHttps } from './site-url.ts'
 import type { AdresseSite } from './adresse-site.ts'
 import type { SetupState } from '../src/admin/types.ts'
 
-export const COOKIE_SETUP = 'fwt_setup'
+const COOKIE_SETUP = 'fwt_setup'
 const DUREE_COOKIE_S = 60 * 60
 
 const CodeSchema = z.object({ code: z.string().max(32) })
@@ -54,7 +54,7 @@ export function modeSetup(env: Env): ModeSetup {
 }
 
 /** Le compte connecté peut-il devenir propriétaire ? */
-export async function estEligible(db: Db, env: Env, user: UtilisateurSession): Promise<boolean> {
+async function estEligible(db: Db, env: Env, user: UtilisateurSession): Promise<boolean> {
   switch (modeSetup(env)) {
     case 'liste-admins':
       return Boolean(user.discordId && env.ADMIN_DISCORD_IDS.includes(user.discordId))

@@ -174,11 +174,4 @@
   .editeur-riche [data-type='embed'].ProseMirror-selectednode {
     outline: 2px solid var(--color-crimson-light);
   }
-  .editeur-riche .ProseMirror p.vide:first-child::before {
-    content: attr(data-placeholder);
-    color: rgb(255 255 255 / 0.25);
-    float: left;
-    height: 0;
-    pointer-events: none;
-  }
 }

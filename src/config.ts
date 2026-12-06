@@ -18,7 +18,7 @@ export const DEFAULT_SITE_CONFIG: SiteConfig = {
 
 export const SiteConfigContext = createContext<SiteConfig>(DEFAULT_SITE_CONFIG)
 
-export function useSiteConfig(): SiteConfig {
+function useSiteConfig(): SiteConfig {
   return useContext(SiteConfigContext)
 }
 

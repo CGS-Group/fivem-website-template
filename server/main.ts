@@ -16,8 +16,6 @@ import { CLES, lireReglageTexte } from './settings.ts'
 import type { SourcesRendu } from './ssr.ts'
 import { log } from './log.ts'
 
-export { purgerCacheSsr } from './ssr.ts'
-
 type Intermediaire = (req: IncomingMessage, res: ServerResponse, suite: () => void) => void
 
 export interface OptionsDemarrage {

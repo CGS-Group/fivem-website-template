@@ -141,7 +141,7 @@ After that, `/setup` is closed for good and the admin panel is at `/admin`.
 
 ### From the admin panel (no code)
 
-Start with **Admin › Site settings**: server name, logo, favicon, Discord invite, social links, store link, contact e-mail, FiveM server code (`cfx.re/join/xxxxxx`), SEO texts and share image. Then edit each section of the home page, the rules and the legal pages. Every change is a draft until you click **Publish**; previous versions can be restored.
+Start with **Admin › Site settings**: server name, logo, favicon, Discord invite, social links, contact e-mail, FiveM server code (`cfx.re/join/xxxxxx`), SEO texts and share image. Then edit each section of the home page, the rules and the legal pages. Every change is a draft until you click **Publish**; previous versions can be restored.
 
 Users who log in with Discord have no access until you give them a role in **Admin › Users** (editor or administrator), or list them in `ADMIN_DISCORD_IDS`, or map a Discord server role (`DISCORD_GUILD_ID` + `DISCORD_ADMIN_ROLE_ID` / `DISCORD_EDITOR_ROLE_ID`).
 
