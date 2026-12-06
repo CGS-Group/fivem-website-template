@@ -17,6 +17,5 @@
       "@assets/*": ["./src/assets/*"]
     }
   },
-  "include": ["src", "server"],
-  "references": [{ "path": "./tsconfig.node.json" }]
+  "include": ["src", "server", "vite", "vite.config.ts", "vitest.config.ts", "prisma.config.ts"]
 }
