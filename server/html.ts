@@ -3,14 +3,14 @@
 // métadonnées (<title>, <meta>, <link>) en tête du rendu ; on les retire du
 // corps et chacune remplace son équivalent statique du gabarit dans <head>.
 
-export const SITE_URL_PLACEHOLDER = '__SITE_URL__'
-export const APP_DATA_ID = 'app-data'
+const SITE_URL_PLACEHOLDER = '__SITE_URL__'
+const APP_DATA_ID = 'app-data'
 const RACINE_VIDE = '<div id="root"></div>'
 
 const HOISTABLE = /^(?:<title>[\s\S]*?<\/title>|<meta\b[^>]*>|<link\b[^>]*>)/
 
 /** Sépare les balises de tête émises par React du reste du rendu. */
-export function separerTete(rendu: string): { balises: string[]; corps: string } {
+function separerTete(rendu: string): { balises: string[]; corps: string } {
   const balises: string[] = []
   let reste = rendu
   for (let m = reste.match(HOISTABLE); m; m = reste.match(HOISTABLE)) {
@@ -86,7 +86,7 @@ function completerPartage(page: string, balises: string[]): string {
 }
 
 /** Échappement HTML d'une valeur d'attribut. */
-export function echapperAttribut(valeur: string): string {
+function echapperAttribut(valeur: string): string {
   return valeur.replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
 }
 
@@ -100,7 +100,7 @@ export function jsonPourScript(donnees: unknown): string {
     .replace(/\u2029/g, '\\u2029')
 }
 
-export const MARQUEUR_DONNEES_STRUCTUREES = '<!--donnees-structurees-->'
+const MARQUEUR_DONNEES_STRUCTUREES = '<!--donnees-structurees-->'
 
 /** Compléments de la tête de page calculés par le serveur. */
 export interface ComplementsTete {

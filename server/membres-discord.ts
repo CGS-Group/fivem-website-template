@@ -10,8 +10,8 @@ import { codeInvitationDiscord } from '../src/content/discord.ts'
 import { lireTexteBorne } from './lecture-bornee.ts'
 
 /** Seul hôte interrogé. */
-export const HOTE_DISCORD = 'discord.com'
-export const DELAI_DISCORD_MS = 3_000
+const HOTE_DISCORD = 'discord.com'
+const DELAI_DISCORD_MS = 3_000
 export const DUREE_CACHE_MEMBRES_MS = 60_000
 const TAILLE_MAX_REPONSE = 64 * 1024
 
@@ -23,7 +23,7 @@ export interface OptionsMembres {
 }
 
 /** Nombre de membres annoncé par l'API (0 si la réponse est inexploitable). */
-export function lireReponseDiscord(json: unknown): number {
+function lireReponseDiscord(json: unknown): number {
   const n = typeof json === 'object' && json !== null ? (json as { approximate_member_count?: unknown }).approximate_member_count : 0
   return typeof n === 'number' && Number.isInteger(n) && n >= 0 && n <= 100_000_000 ? n : 0
 }

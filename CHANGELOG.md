@@ -2,6 +2,20 @@
 
 All notable changes to this project are documented here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses [Semantic Versioning](https://semver.org/).
 
+## [1.0.1] - 2026-12-06
+
+### Changed
+
+- The web app manifest `theme_color` now matches the pages (`#0A0A0B`).
+- `tsconfig.node.json` merged into `tsconfig.json`; the pre-commit hook is documented in CONTRIBUTING.
+
+### Removed
+
+- The unused "Shop" field of the site settings (`reglages.boutique`): nothing read it. Settings already saved with it stay valid, the key is ignored. The footer "Boutique" link is unchanged.
+- Two unused admin routes returning the detail of a single revision (content and rules). Listing and restoring revisions still work.
+- Dead code: unused exports and types, unused component props and variants, unused CSS utilities, variables and rules.
+- Development tools no longer used (visual comparison, performance scripts, forbidden-text check); only the admin end-to-end test remains, in `tools/e2e`.
+
 ## [1.0.0] - 2026-12-06
 
 First public release.
@@ -20,4 +34,5 @@ First public release.
 - `docker-compose.yml`, `docker-compose.caddy.yml` (automatic HTTPS), `install.sh` for Debian/Ubuntu VPS, guides for Dokploy, Coolify, Pterodactyl (egg), Railway and existing reverse proxies.
 - Documentation in English and French, CI (typecheck, tests, build, secret scan, audit, Docker smoke test) and Dependabot.
 
+[1.0.1]: https://github.com/CGS-Group/fivem-website-template/releases/tag/v1.0.1
 [1.0.0]: https://github.com/CGS-Group/fivem-website-template/releases/tag/v1.0.0

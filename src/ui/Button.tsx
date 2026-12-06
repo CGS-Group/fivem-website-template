@@ -2,7 +2,7 @@ import type { ButtonHTMLAttributes, ReactNode } from 'react'
 import { LoaderCircle } from 'lucide-react'
 import { cx } from './cx'
 
-export type VarianteBouton = 'principal' | 'secondaire' | 'fantome' | 'danger'
+type VarianteBouton = 'principal' | 'secondaire' | 'fantome' | 'danger'
 
 const VARIANTES: Record<VarianteBouton, string> = {
   principal: 'bg-crimson text-white hover:bg-crimson-light',

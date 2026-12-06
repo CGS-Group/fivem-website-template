@@ -17,7 +17,7 @@ export function estCleContenu(v: unknown): v is CleContenu {
 }
 
 /** Clés des pages légales : leur document est assaini avec le profil « legal ». */
-export const CLES_LEGALES = new Set<CleContenu>(['cgu', 'mentions-legales', 'confidentialite'])
+const CLES_LEGALES = new Set<CleContenu>(['cgu', 'mentions-legales', 'confidentialite'])
 
 const estObjetSimple = (v: unknown): v is Record<string, unknown> =>
   typeof v === 'object' && v !== null && !Array.isArray(v)

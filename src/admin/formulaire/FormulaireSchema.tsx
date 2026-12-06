@@ -35,7 +35,7 @@ const LIENS_PROPOSES = [
   ['/confidentialite', 'Confidentialité'],
 ] as const
 
-export const metaDe = (s: z.ZodType): MetaChamp | undefined => champs.get(s)
+const metaDe = (s: z.ZodType): MetaChamp | undefined => champs.get(s)
 
 export interface FormulaireSchemaProps {
   schema: z.ZodType
@@ -293,7 +293,7 @@ function ChoixIcone({ valeur, onChange, label, ...a }: { valeur: string; onChang
 }
 
 /** Valeur d'un nouvel élément de liste ; couleurs, icônes et choix repris du premier élément. */
-export function valeurVide(schema: z.ZodType, modele?: unknown): unknown {
+function valeurVide(schema: z.ZodType, modele?: unknown): unknown {
   const meta = metaDe(schema)
   const repris = (v: unknown) => (typeof modele === typeof v || (modele !== undefined && v === undefined) ? modele : v)
   if (schema instanceof z.ZodObject) {

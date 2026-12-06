@@ -11,7 +11,7 @@ import { LARGEURS_MEDIA } from '../src/content/medias.ts'
 export type FormatImage = 'jpeg' | 'png' | 'gif' | 'webp' | 'avif'
 
 /** Largeur maximale du fichier principal. */
-export const LARGEUR_MAX = 1920
+const LARGEUR_MAX = 1920
 /** Pixels décodés au plus (bombe de décompression). */
 const PIXELS_MAX = 50_000_000
 /** Nom de fichier servi : 32 caractères hexadécimaux, variante éventuelle. */
@@ -63,9 +63,9 @@ export interface MediaTraite {
 }
 
 /** Nom aléatoire (128 bits). */
-export const nomAleatoire = () => randomBytes(16).toString('hex')
+const nomAleatoire = () => randomBytes(16).toString('hex')
 
-export const fichiersDuMedia = (fileName: string) => [
+const fichiersDuMedia = (fileName: string) => [
   `${fileName}.webp`,
   ...LARGEURS_MEDIA.map((l) => `${fileName}-${l}.webp`),
 ]

@@ -4,7 +4,6 @@
 .claude
 node_modules
 dist
-dist-ssr
 data
 server/generated
 tools

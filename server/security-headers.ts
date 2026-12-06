@@ -39,9 +39,9 @@ function politique(frameSrc: string, frameAncestors: string): string {
   ].join('; ')
 }
 
-export const CSP = politique(YOUTUBE, "'none'")
-export const CSP_ADMIN = politique(`'self' ${YOUTUBE}`, "'self'")
-export const CSP_API = "default-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'"
+const CSP = politique(YOUTUBE, "'none'")
+const CSP_ADMIN = politique(`'self' ${YOUTUBE}`, "'self'")
+const CSP_API = "default-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'"
 
 const estAdmin = (chemin: string) => chemin === '/admin' || chemin.startsWith('/admin/')
 

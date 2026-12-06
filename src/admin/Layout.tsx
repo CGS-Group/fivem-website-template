@@ -132,11 +132,10 @@ export function Layout({ user, children }: { user: UtilisateurVue; children: Rea
   )
 }
 
-export function EnTetePage({ titre, description, actions, retour }: { titre: ReactNode; description?: ReactNode; actions?: ReactNode; retour?: ReactNode }) {
+export function EnTetePage({ titre, description, actions }: { titre: ReactNode; description?: ReactNode; actions?: ReactNode }) {
   return (
     <div className="mb-6 flex flex-wrap items-end justify-between gap-4">
       <div className="min-w-0">
-        {retour}
         <h1 className="font-bebas text-3xl leading-tight tracking-wide text-white sm:text-4xl">{titre}</h1>
         {description ? <p className="mt-1 max-w-2xl text-sm text-white/50">{description}</p> : null}
       </div>

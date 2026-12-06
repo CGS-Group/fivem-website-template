@@ -24,10 +24,10 @@ type Auteur = { id: string; name: string; image: string | null } | null
 const auteur = (u: Auteur) => (u ? { id: u.id, nom: u.name, image: u.image } : null)
 const SELECT_AUTEUR = { select: { id: true, name: true, image: true } } as const
 
-export const libelleSection = (cle: CleContenu) => champs.get(SCHEMAS[cle])?.label ?? cle
+const libelleSection = (cle: CleContenu) => champs.get(SCHEMAS[cle])?.label ?? cle
 
 /** Rôle minimum pour lire et modifier une section. */
-export const roleSection = (cle: CleContenu) => (cle === 'reglages' ? 'ADMIN' : 'EDITOR')
+const roleSection = (cle: CleContenu) => (cle === 'reglages' ? 'ADMIN' : 'EDITOR')
 
 export function routesContenuAdmin(db: Db, service: ServiceContenu, apresEcriture: () => void) {
   const app = new Hono<AppEnv>()
@@ -181,14 +181,6 @@ export function routesContenuAdmin(db: Db, service: ServiceContenu, apresEcritur
       select: { id: true, message: true, createdAt: true, author: SELECT_AUTEUR },
     })
     return c.json({ revisions: revisions.map((r) => ({ ...r, author: auteur(r.author) })) })
-  })
-
-  app.get('/:cle/revisions/:id', exigerRole('EDITOR'), async (c) => {
-    const cle = await cleAutorisee(c)
-    const { id } = validerOuEchouer(ParamRevision, c.req.param())
-    const r = await db.contentRevision.findFirst({ where: { id, sectionKey: cle }, include: { author: SELECT_AUTEUR } })
-    if (!r) throw nonTrouve('Révision introuvable')
-    return c.json({ ...r, author: auteur(r.author) })
   })
 
   /** Restaure une révision : elle est republiée telle quelle (nouvelle révision). */

@@ -31,7 +31,7 @@ declare module '@tiptap/core' {
   }
 }
 
-export const Callout = Node.create({
+const Callout = Node.create({
   name: 'callout',
   group: 'block',
   content: 'block+',
@@ -60,7 +60,7 @@ export const Callout = Node.create({
   },
 })
 
-export const Details = Node.create({
+const Details = Node.create({
   name: 'details',
   group: 'block',
   content: 'detailsSummary detailsContent',
@@ -94,7 +94,7 @@ export const Details = Node.create({
   },
 })
 
-export const DetailsSummary = Node.create({
+const DetailsSummary = Node.create({
   name: 'detailsSummary',
   content: 'inline*',
   defining: true,
@@ -103,7 +103,7 @@ export const DetailsSummary = Node.create({
   renderHTML: ({ HTMLAttributes }) => ['summary', HTMLAttributes, 0],
 })
 
-export const DetailsContent = Node.create({
+const DetailsContent = Node.create({
   name: 'detailsContent',
   content: 'block+',
   defining: true,
@@ -111,7 +111,7 @@ export const DetailsContent = Node.create({
   renderHTML: ({ HTMLAttributes }) => ['div', mergeAttributes(HTMLAttributes, { 'data-type': 'details-content' }), 0],
 })
 
-export const Tabs = Node.create({
+const Tabs = Node.create({
   name: 'tabs',
   group: 'block',
   content: 'tabsItem+',
@@ -149,7 +149,7 @@ export const Tabs = Node.create({
   },
 })
 
-export const TabsItem = Node.create({
+const TabsItem = Node.create({
   name: 'tabsItem',
   content: 'block+',
   defining: true,
@@ -182,7 +182,7 @@ export function urlVideoYoutube(brute: string): string | null {
   return id && /^[\w-]{6,20}$/.test(id) ? `https://www.youtube-nocookie.com/embed/${id}` : null
 }
 
-export const Embed = Node.create({
+const Embed = Node.create({
   name: 'embed',
   group: 'block',
   atom: true,

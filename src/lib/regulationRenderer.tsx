@@ -160,7 +160,7 @@ function headingId(node: Node): string {
     .slice(0, 80)
 }
 
-export function nodeText(node: Node): string {
+function nodeText(node: Node): string {
   if (node.type === 'text') return node.text ?? ''
   if (!node.content) return ''
   return node.content.map(nodeText).join('')

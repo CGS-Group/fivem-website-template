@@ -1,4 +1,3 @@
-import { useRef } from 'react'
 import { Link } from 'react-router'
 import useServerStatus from '../hooks/useServerStatus'
 import { useLien, useReglages, useSection } from '../content/contexte'
@@ -107,11 +106,9 @@ function useSocials(): Social[] {
 
 function SocialIcon({ social }: { social: Social }) {
   const { icon: IconComp, href, label, color, bg, border, glow } = social
-  const ref = useRef<HTMLAnchorElement>(null)
 
   return (
     <a
-      ref={ref}
       href={href}
       target="_blank"
       rel="noopener noreferrer"

@@ -25,14 +25,14 @@ const HOTES_LOCAUX = new Set(['127.0.0.1', 'localhost', '::1'])
 const ENTETES_PROXY = ['forwarded', 'x-forwarded-for', 'x-forwarded-host', 'x-forwarded-proto', 'x-real-ip', 'via']
 
 /** Adresse de boucle locale (127.0.0.0/8, ::1, ou IPv4 dans IPv6). */
-export function estBoucleLocale(adresse: string | undefined): boolean {
+function estBoucleLocale(adresse: string | undefined): boolean {
   if (!adresse) return false
   const v4 = adresse.startsWith('::ffff:') ? adresse.slice(7) : adresse
   return v4 === '::1' || /^127(?:\.\d{1,3}){3}$/.test(v4)
 }
 
 /** Configuration où la connexion simulée peut exister (jamais un serveur exposé). */
-export function sessionTestPermise(env: Env): boolean {
+function sessionTestPermise(env: Env): boolean {
   return (
     env.NODE_ENV === 'test' &&
     HOTES_LOCAUX.has(env.HOST) &&
