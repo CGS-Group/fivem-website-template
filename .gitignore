@@ -1,0 +1,41 @@
+# Dependencies
+node_modules/
+
+# Build artifacts
+dist/
+dist-ssr/
+*.tgz
+
+# Environment files
+.env
+.env.local
+.env.production
+.env.*.local
+
+# Logs
+*.log
+
+# OS files
+.DS_Store
+Thumbs.db
+
+# IDE
+.vscode/
+.idea/
+
+# Claude
+.claude/
+
+# Outillage de régression visuelle
+tools/visual/node_modules/
+tools/visual/output/
+
+# Données locales (base SQLite, sauvegardes, secrets générés)
+data/
+
+# Client Prisma généré (npm install / prisma generate)
+server/generated/
+
+# Mesures Lighthouse
+tools/perf/node_modules/
+tools/perf/output/

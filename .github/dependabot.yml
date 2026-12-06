@@ -1,0 +1,38 @@
+# Weekly dependency updates, grouped to keep the number of pull requests low.
+version: 2
+updates:
+  - package-ecosystem: npm
+    directories:
+      - /
+      - /tools/visual
+      - /tools/perf
+    schedule:
+      interval: weekly
+    open-pull-requests-limit: 5
+    groups:
+      npm-minor-and-patch:
+        patterns: ['*']
+        update-types: [minor, patch]
+      npm-major:
+        patterns: ['*']
+        update-types: [major]
+
+  - package-ecosystem: docker
+    directory: /
+    schedule:
+      interval: weekly
+    ignore:
+      # Stay on the Node.js LTS line (24); move to the next LTS by hand.
+      - dependency-name: node
+        update-types: ['version-update:semver-major']
+    groups:
+      docker:
+        patterns: ['*']
+
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+    groups:
+      github-actions:
+        patterns: ['*']

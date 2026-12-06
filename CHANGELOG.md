@@ -1,0 +1,23 @@
+# Changelog
+
+All notable changes to this project are documented here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses [Semantic Versioning](https://semver.org/).
+
+## [1.0.0] - 2026-12-06
+
+First public release.
+
+### Added
+
+- Public website of BrawlingBlock, shipped as a real-world example: home page (banner, highlights, story, legal and inmate sides, activities, gallery, call to action, FAQ), rules, legal pages, 404. Server-side rendering with a 60 s cache cleared on publish.
+- Admin panel at `/admin`: visual editing of every section with drafts, live desktop/mobile preview, publish, version history and restore; rules with revisions; legal pages; media library (WebP conversion); users and roles; activity log; site address setting.
+- Discord login (better-auth) with owner, administrator and editor roles, from the admin panel, `ADMIN_DISCORD_IDS` or Discord server roles.
+- `/setup` wizard: setup code printed in the logs, Discord application entered from the browser (secret encrypted), first owner, public address saved at install time.
+- Live FiveM server status and Discord member count, fetched by the server with bounded, cached requests.
+- SEO: sitemap, robots.txt, Open Graph, JSON-LD (including FAQ).
+- Security: strict CSP, CSRF and origin checks, rate limits, sanitized rich text, upload checks, security headers.
+- SQLite database (Prisma 7) with automatic backup before migrations; secrets generated in the data folder.
+- Single multi-architecture Docker image (amd64, arm64) on GHCR, running as a non-root user, with health check.
+- `docker-compose.yml`, `docker-compose.caddy.yml` (automatic HTTPS), `install.sh` for Debian/Ubuntu VPS, guides for Dokploy, Coolify, Pterodactyl (egg), Railway and existing reverse proxies.
+- Documentation in English and French, CI (typecheck, tests, build, secret scan, audit, Docker smoke test) and Dependabot.
+
+[1.0.0]: https://github.com/CGS-Group/fivem-website-template/releases/tag/v1.0.0

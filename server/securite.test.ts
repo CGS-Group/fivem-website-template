@@ -1,0 +1,545 @@
+// Régressions de sécurité : chaque cas (S1, S2…) est couvert par un test.
+import fs from 'node:fs'
+import os from 'node:os'
+import path from 'node:path'
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
+import type { Db } from './db.ts'
+import { creerApp } from './app.ts'
+import { creerGestionnaireAuth } from './auth.ts'
+import {
+  appTest,
+  authSimulee,
+  creerBaseTest,
+  creerUtilisateur,
+  entetes,
+  envTest,
+  idDiscord,
+  SECRETS_TEST,
+  sourcesTest,
+} from './test/outils.ts'
+import { CLES, ecrireReglage } from './settings.ts'
+import { purgerCacheSsr, type SourcesRendu } from './ssr.ts'
+import { lienValide, ReglagesSchema } from '../src/content/schemas.ts'
+import { DEFAULTS } from '../src/content/defaults.ts'
+import { creerStatutServeur } from './statut-serveur.ts'
+import { log } from './log.ts'
+import { donneesStructurees } from './jsonld.ts'
+import type { Contenus } from '../src/content/schemas.ts'
+import zlib from 'node:zlib'
+import { traiterImage } from './medias.ts'
+
+let db: Db
+let fermer: () => Promise<void>
+
+beforeEach(async () => {
+  ;({ db, fermer } = await creerBaseTest())
+  purgerCacheSsr()
+})
+afterEach(async () => fermer())
+
+/** Liaison Node simulée : adresse de la socket vue par le serveur. */
+const socket = (adresse: string) => ({
+  incoming: { socket: { remoteAddress: adresse, remotePort: 1234, remoteFamily: adresse.includes(':') ? 'IPv6' : 'IPv4' } },
+})
+
+// ─── S1 : IP du client derrière un proxy ─────────────────────────────────────
+describe('S1 — adresse IP du client derrière un proxy (TRUST_PROXY=1)', () => {
+  it('changer X-Real-IP ou le début de X-Forwarded-For ne contourne pas la limite d’essais du code', async () => {
+    const app = appTest(db, envTest({ TRUST_PROXY: '1' }))
+    const statuts: number[] = []
+    for (let i = 0; i < 12; i++) {
+      const res = await app.request(
+        '/api/setup/code',
+        {
+          method: 'POST',
+          headers: entetes(undefined, {
+            // Valeurs choisies par le client ; le proxy ajoute l'IP réelle à la fin.
+            'x-real-ip': `198.51.100.${i}`,
+            'x-forwarded-for': `203.0.113.${i}, 192.0.2.7`,
+          }),
+          body: JSON.stringify({ code: 'MAUV-AISE' }),
+        },
+        socket('10.0.0.2'),
+      )
+      statuts.push(res.status)
+    }
+    expect(statuts.slice(0, 10)).toEqual(Array(10).fill(403))
+    expect(statuts.slice(10)).toEqual([429, 429])
+  })
+})
+
+// ─── S2 : connexion simulée impossible à ouvrir en production ────────────────
+describe('S2 — connexion simulée des tests', () => {
+  const connexion = (app: ReturnType<typeof appTest>, adresse: string, extra: Record<string, string> = {}) =>
+    app.request('/api/test/connexion?role=OWNER', { headers: extra }, socket(adresse))
+
+  it('NODE_ENV=test sur une interface publique (HOST=0.0.0.0) : route absente', async () => {
+    const app = appTest(db, envTest({ NODE_ENV: 'test', HOST: '0.0.0.0' }))
+    expect((await connexion(app, '203.0.113.9')).status).toBe(404)
+    expect(await db.user.count({ where: { role: 'OWNER' } })).toBe(0)
+  })
+
+  it('NODE_ENV=test derrière un proxy local (en-têtes de transfert) : refusée', async () => {
+    const app = appTest(db, envTest({ NODE_ENV: 'test', HOST: '127.0.0.1' }))
+    expect((await connexion(app, '127.0.0.1', { 'x-forwarded-for': '203.0.113.9' })).status).toBe(404)
+    expect((await connexion(app, '127.0.0.1', { forwarded: 'for=203.0.113.9' })).status).toBe(404)
+    expect(await db.user.count({ where: { role: 'OWNER' } })).toBe(0)
+  })
+
+  it('NODE_ENV=test avec TRUST_PROXY ou une adresse HTTPS : route absente', async () => {
+    for (const vars of [{ TRUST_PROXY: '1' }, { SITE_URL: 'https://exemple.test' }] as Record<string, string>[]) {
+      const app = appTest(db, envTest({ NODE_ENV: 'test', HOST: '127.0.0.1', ...vars }))
+      expect((await connexion(app, '127.0.0.1')).status).toBe(404)
+    }
+  })
+
+  it('parcours automatisés : boucle locale, sans proxy, la connexion fonctionne', async () => {
+    const app = appTest(db, envTest({ NODE_ENV: 'test', HOST: '127.0.0.1' }))
+    expect((await connexion(app, '127.0.0.1')).status).toBe(302)
+  })
+})
+
+// ─── S3 : assistant fermé pour de bon après la désignation ───────────────────
+describe('S3 — /setup ne rouvre pas', () => {
+  it('propriétaire désigné puis disparu : /api/setup/* reste fermé (404)', async () => {
+    const app = appTest(db)
+    await creerUtilisateur(db, 1, 'ADMIN')
+    await ecrireReglage(db, CLES.setupOwner, 'u1')
+    const code = await app.request('/api/setup/code', {
+      method: 'POST',
+      headers: entetes(),
+      body: JSON.stringify({ code: 'ABCD-EFGH' }),
+    })
+    expect(code.status).toBe(404)
+    expect((await app.request('/setup')).status).toBe(404)
+  })
+
+  it('deux propriétaires qui se retirent mutuellement en même temps : il en reste un', async () => {
+    const app = appTest(db)
+    await creerUtilisateur(db, 1, 'OWNER')
+    await creerUtilisateur(db, 2, 'OWNER')
+    await db.user.updateMany({ data: { manualRole: 'OWNER' } })
+    const retirer = (acteur: string, cible: string) =>
+      app.request(`/api/admin/utilisateurs/${cible}/role`, {
+        method: 'PATCH',
+        headers: entetes(acteur),
+        body: JSON.stringify({ role: 'EDITOR' }),
+      })
+    const res = await Promise.all([retirer('u1', 'u2'), retirer('u2', 'u1')])
+    // Le second changement est refusé : dernier propriétaire (409) ou acteur
+    // déjà retiré entre-temps (403).
+    const statuts = res.map((r) => r.status).sort()
+    expect(statuts[0]).toBe(200)
+    expect([403, 409]).toContain(statuts[1])
+    expect(await db.user.count({ where: { role: 'OWNER' } })).toBe(1)
+  })
+})
+
+// ─── S4 : cache du rendu serveur ─────────────────────────────────────────────
+describe('S4 — cache du rendu serveur', () => {
+  function sourcesAvec404(compteur: Map<string, number>): SourcesRendu {
+    return {
+      ...sourcesTest(),
+      rendu: async () => async (url) => {
+        compteur.set(url, (compteur.get(url) ?? 0) + 1)
+        return { html: `<title>${url}</title><main>${url}</main>`, status: url === '/' ? 200 : 404 }
+      },
+    }
+  }
+
+  it('des adresses inexistantes en rafale n’évincent pas les vraies pages du cache', async () => {
+    const compteur = new Map<string, number>()
+    const app = appTest(db, envTest(), sourcesAvec404(compteur))
+    await app.request('/')
+    for (let i = 0; i < 600; i++) await app.request(`/inexistante-${i}`)
+    await app.request('/')
+    expect(compteur.get('/')).toBe(1)
+  })
+})
+
+// ─── S5 : redirections après connexion ───────────────────────────────────────
+describe('S5 — adresse de retour après connexion (callbackURL)', () => {
+  let numeroIp = 0
+  const identifiants = { DISCORD_CLIENT_ID: idDiscord(7), DISCORD_CLIENT_SECRET: 'c'.repeat(32) }
+
+  it('accepte un chemin du site', async () => {
+    const env = envTest(identifiants)
+    const app = creerApp({
+      db,
+      env,
+      secrets: SECRETS_TEST,
+      auth: creerGestionnaireAuth(db, env, SECRETS_TEST),
+      sources: sourcesTest(),
+      dossierStatique: null,
+      dev: false,
+    })
+    const res = await app.request(
+      '/api/auth/sign-in/social',
+      { method: 'POST', headers: entetes(), body: JSON.stringify({ provider: 'discord', callbackURL: '/admin' }) },
+      socket(`192.0.2.${++numeroIp}`),
+    )
+    expect(res.status).toBe(200)
+  })
+
+  it('en HTTPS, cookies de connexion __Secure-, Secure, HttpOnly, SameSite=Lax, sans Domain', async () => {
+    const env = envTest({ ...identifiants, SITE_URL: 'https://exemple.test' })
+    const app = creerApp({
+      db,
+      env,
+      secrets: SECRETS_TEST,
+      auth: creerGestionnaireAuth(db, env, SECRETS_TEST),
+      sources: sourcesTest(),
+      dossierStatique: null,
+      dev: false,
+    })
+    const res = await app.request(
+      '/api/auth/sign-in/social',
+      {
+        method: 'POST',
+        headers: entetes(undefined, { origin: 'https://exemple.test' }),
+        body: JSON.stringify({ provider: 'discord', callbackURL: '/admin' }),
+      },
+      socket(`192.0.2.${++numeroIp}`),
+    )
+    expect(res.status).toBe(200)
+    const cookies = res.headers.getSetCookie()
+    expect(cookies.length).toBeGreaterThan(0)
+    for (const cookie of cookies) {
+      expect(cookie).toMatch(/^__Secure-/)
+      expect(cookie).toMatch(/;\s*Secure/i)
+      expect(cookie).toMatch(/HttpOnly/i)
+      expect(cookie).toMatch(/SameSite=Lax/i)
+      expect(cookie).not.toMatch(/Domain=/i)
+    }
+  })
+
+  it.each([
+    'https://evil.example/',
+    '//evil.example/',
+    '/\\evil.example/',
+    'javascript:alert(1)',
+    'http://localhost.evil.example/',
+  ])('refuse %s', async (callbackURL) => {
+    const env = envTest(identifiants)
+    const app = creerApp({
+      db,
+      env,
+      secrets: SECRETS_TEST,
+      auth: creerGestionnaireAuth(db, env, SECRETS_TEST),
+      sources: sourcesTest(),
+      dossierStatique: null,
+      dev: false,
+    })
+    for (const champ of ['callbackURL', 'errorCallbackURL', 'newUserCallbackURL']) {
+      // Une adresse par requête : la limite de débit de better-auth n'interfère pas.
+      const res = await app.request(
+        '/api/auth/sign-in/social',
+        {
+          method: 'POST',
+          headers: entetes(),
+          body: JSON.stringify({ provider: 'discord', callbackURL: '/admin', [champ]: callbackURL }),
+        },
+        socket(`192.0.2.${++numeroIp}`),
+      )
+      expect(res.status, `${champ}=${callbackURL}`).toBe(403)
+    }
+  })
+})
+
+// ─── S6 : en-têtes de sécurité ───────────────────────────────────────────────
+describe('S6 — en-têtes de sécurité', () => {
+  it('pages publiques : aucun cadre de même origine, aucun appel du navigateur vers Discord', async () => {
+    const app = appTest(db)
+    const csp = (await app.request('/')).headers.get('content-security-policy') ?? ''
+    expect(csp).toMatch(/script-src 'self'(;|$)/)
+    expect(csp).not.toMatch(/connect-src[^;]*discord\.com/)
+    expect(csp).toMatch(/frame-src https:\/\/www\.youtube\.com/)
+    expect(csp).not.toMatch(/frame-src[^;]*'self'/)
+  })
+
+  it('administration : l’aperçu (même origine) peut être encadré, rien d’autre', async () => {
+    await creerUtilisateur(db, 2, 'EDITOR')
+    const app = appTest(db)
+    const res = await app.request('/admin/contenu/hero', { headers: { 'x-test-user': 'u2' } })
+    const csp = res.headers.get('content-security-policy') ?? ''
+    expect(csp).toMatch(/frame-src 'self'/)
+    expect(csp).toMatch(/frame-ancestors 'self'/)
+  })
+
+  it('API : jamais encadrée', async () => {
+    const app = appTest(db)
+    const res = await app.request('/api/health')
+    expect(res.headers.get('content-security-policy')).toMatch(/frame-ancestors 'none'/)
+    expect(res.headers.get('x-frame-options')).toBe('DENY')
+  })
+
+  it('HSTS seulement en HTTPS, sans « preload » ni sous-domaines imposés', async () => {
+    const http = await appTest(db).request('/')
+    expect(http.headers.get('strict-transport-security')).toBeNull()
+    const https = await appTest(db, envTest({ SITE_URL: 'https://exemple.test' })).request('/')
+    expect(https.headers.get('strict-transport-security')).toBe('max-age=31536000')
+  })
+})
+
+// ─── S7 : nombre de membres Discord servi par le site ────────────────────────
+describe('S7 — membres du Discord (/api/public/discord-members)', () => {
+  it('le serveur interroge l’hôte fixe de Discord, une fois par minute au plus', async () => {
+    const appels: { url: string; init?: RequestInit }[] = []
+    const faux = (async (url: string, init?: RequestInit) => {
+      appels.push({ url, init })
+      return new Response(JSON.stringify({ approximate_member_count: 1234, guild: { id: 'x' } }), {
+        headers: { 'content-type': 'application/json' },
+      })
+    }) as typeof fetch
+    const { creerMembresDiscord } = await import('./membres-discord.ts')
+    const app = creerApp({
+      db,
+      env: envTest(),
+      secrets: SECRETS_TEST,
+      auth: authSimulee(db),
+      sources: sourcesTest(),
+      dossierStatique: null,
+      dev: false,
+      membresDiscord: creerMembresDiscord({ fetch: faux }),
+    })
+    const res = await app.request('/api/public/discord-members')
+    expect(res.status).toBe(200)
+    expect(await res.json()).toEqual({ members: 1234 })
+    expect(res.headers.get('cache-control')).toBe('public, max-age=60')
+    await app.request('/api/public/discord-members')
+    expect(appels).toHaveLength(1)
+    expect(appels[0].url).toBe('https://discord.com/api/v10/invites/brawlingblock?with_counts=true')
+    expect(appels[0].init?.redirect).toBe('error')
+  })
+
+  it('lien d’invitation invalide ou Discord indisponible : 0 membre, sans appel arbitraire', async () => {
+    const { creerMembresDiscord } = await import('./membres-discord.ts')
+    const faux = vi.fn(async () => new Response('oups', { status: 500 })) as unknown as typeof fetch
+    const membres = creerMembresDiscord({ fetch: faux })
+    expect(await membres('https://evil.example/invite/x')).toBe(0)
+    expect(await membres('https://discord.gg/../../users/@me')).toBe(0)
+    expect(faux).not.toHaveBeenCalled()
+    expect(await membres('https://discord.gg/abc')).toBe(0)
+  })
+})
+
+// ─── S8 : validation du contenu ──────────────────────────────────────────────
+describe('S8 — validation du contenu', () => {
+  it('un nom de propriété héritée (constructor, __proto__) n’est pas un lien spécial', () => {
+    for (const v of ['constructor', 'toString', '__proto__', 'hasOwnProperty']) expect(lienValide(v)).toBe(false)
+  })
+
+  it('le code FiveM des réglages suit le format cfx.re', () => {
+    const base = DEFAULTS.reglages
+    expect(ReglagesSchema.safeParse({ ...base, fivem: 'abc/../x' }).success).toBe(false)
+    expect(ReglagesSchema.safeParse({ ...base, fivem: 'abc123' }).success).toBe(true)
+  })
+
+  it('restaurer une révision du règlement assainit son contenu', async () => {
+    await creerUtilisateur(db, 2, 'EDITOR')
+    const app = appTest(db)
+    const cat = await db.regulationCategory.create({ data: { slug: 'cat', title: 'Cat' } })
+    const page = await db.regulationPage.create({
+      data: { categoryId: cat.id, slug: 'p', title: 'P', content: { type: 'doc', content: [] } },
+    })
+    // Révision héritée (import, ancienne version) jamais passée par l'assainissement.
+    const rev = await db.regulationPageRevision.create({
+      data: {
+        pageId: page.id,
+        title: 'P',
+        content: {
+          type: 'doc',
+          content: [
+            {
+              type: 'paragraph',
+              content: [{ type: 'text', text: 'x', marks: [{ type: 'link', attrs: { href: 'javascript:alert(1)' } }] }],
+            },
+            { type: 'embed', attrs: { src: 'https://evil.example/', provider: 'youtube' } },
+          ],
+        },
+      },
+    })
+    const res = await app.request(`/api/admin/regulations/pages/${page.id}/revisions/${rev.id}/restore`, {
+      method: 'POST',
+      headers: entetes('u2'),
+      body: '{}',
+    })
+    expect(res.status).toBe(200)
+    const apres = JSON.stringify((await db.regulationPage.findUnique({ where: { id: page.id } }))!.content)
+    expect(apres).not.toContain('javascript:')
+    expect(apres).not.toContain('evil.example')
+  })
+
+  it('réordonner : liste bornée (pas de transaction géante)', async () => {
+    await creerUtilisateur(db, 2, 'EDITOR')
+    const app = appTest(db)
+    const categories = Array.from({ length: 10 }, (_, i) => ({
+      id: `c${i}`,
+      order: i,
+      pages: Array.from({ length: 1000 }, (_, j) => ({ id: `p${j}`, order: j })),
+    }))
+    const res = await app.request('/api/admin/regulations/reorder', {
+      method: 'POST',
+      headers: entetes('u2'),
+      body: JSON.stringify({ categories }),
+    })
+    expect(res.status).toBe(422)
+  })
+
+  it('JSON profondément imbriqué : refus propre, jamais d’erreur interne', async () => {
+    await creerUtilisateur(db, 2, 'EDITOR')
+    const app = appTest(db)
+    const profond = '['.repeat(200_000) + ']'.repeat(200_000)
+    const res = await app.request('/api/admin/contenu/hero/brouillon', {
+      method: 'PUT',
+      headers: entetes('u2'),
+      body: `{"data":${profond}}`,
+    })
+    expect([400, 422]).toContain(res.status)
+  })
+})
+
+// ─── S9 : statut FiveM, lecture bornée ───────────────────────────────────────
+describe('S9 — statut FiveM : réponse lue avec une limite', () => {
+  it('une réponse sans Content-Length n’est pas lue au-delà de la limite', async () => {
+    let lus = 0
+    const morceau = new Uint8Array(64 * 1024).fill(32)
+    const faux = (async () =>
+      new Response(
+        new ReadableStream({
+          pull(ctrl) {
+            lus += morceau.length
+            if (lus > 50 * 1024 * 1024) ctrl.close()
+            else ctrl.enqueue(morceau)
+          },
+        }),
+      )) as unknown as typeof fetch
+    const statut = creerStatutServeur({ fetch: faux })
+    expect(await statut('abcd12')).toEqual({ online: false, players: 0, maxPlayers: 0 })
+    expect(lus).toBeLessThan(3 * 1024 * 1024)
+  })
+})
+
+// ─── S10 : journaux ──────────────────────────────────────────────────────────
+describe('S10 — journaux', () => {
+  it('un chemin de requête ne peut pas forger une ligne de journal', () => {
+    const sorties: string[] = []
+    const espion = vi.spyOn(console, 'error').mockImplementation((...a: unknown[]) => void sorties.push(a.map(String).join(' ')))
+    try {
+      log.error('GET /x\n[2026-01-01T00:00:00.000Z] INFO  faux message\r\u001b[31m')
+    } finally {
+      espion.mockRestore()
+    }
+    expect(sorties.join('')).not.toMatch(/[\n\r\u001b]/)
+  })
+})
+
+// ─── S11 : fichiers statiques ────────────────────────────────────────────────
+describe('S11 — fichiers statiques', () => {
+  let dossier: string
+  beforeAll(() => {
+    dossier = fs.mkdtempSync(path.join(os.tmpdir(), 'fwt-statique-'))
+    fs.mkdirSync(path.join(dossier, '.vite'))
+    fs.writeFileSync(path.join(dossier, '.vite', 'manifest.json'), '{"secret":true}')
+    fs.writeFileSync(path.join(dossier, 'index.html.br'), 'gabarit')
+    fs.writeFileSync(path.join(dossier, 'robots-ok.txt'), 'ok')
+  })
+  afterAll(() => fs.rmSync(dossier, { recursive: true, force: true }))
+
+  it('ni fichiers cachés, ni gabarit précompressé, ni traversée', async () => {
+    const app = creerApp({
+      db,
+      env: envTest(),
+      secrets: SECRETS_TEST,
+      auth: authSimulee(db),
+      sources: sourcesTest(),
+      dossierStatique: dossier,
+      dev: false,
+    })
+    expect(await (await app.request('/robots-ok.txt')).text()).toBe('ok')
+    for (const chemin of ['/.vite/manifest.json', '/index.html.br', '/%2e%2e/%2e%2e/package.json', '/..%2f..%2fpackage.json']) {
+      const res = await app.request(chemin)
+      const texte = await res.text()
+      expect(texte, chemin).not.toContain('"secret"')
+      expect(texte, chemin).not.toBe('gabarit')
+      expect(texte, chemin).not.toContain('"name"')
+    }
+  })
+})
+
+// ─── S12 : données structurées et routes d'administration ───────────────────
+describe('S12 — régressions', () => {
+  it('JSON-LD : une question de la FAQ ne ferme pas le <script>', () => {
+    const contenus = { ...DEFAULTS, faq: { ...DEFAULTS.faq, questions: [{ question: '</script><script>alert(1)</script>', reponse: '<!--' }] } } as Contenus
+    const html = donneesStructurees('http://localhost', contenus, '/', (v) => v)
+    expect(html.match(/<\/script>/g)).toHaveLength(2)
+    expect(html).not.toContain('<!--')
+  })
+
+  it('chaque route /api/admin est couverte par la matrice d’autorisation (admin.test.ts)', async () => {
+    const app = appTest(db)
+    const source = fs.readFileSync(path.join(import.meta.dirname, 'admin.test.ts'), 'utf8')
+    const routes = app.routes
+      .filter((r) => r.path.startsWith('/api/admin/') && r.method !== 'ALL')
+      .map((r) => `['${r.method}', '${r.path.replace(/:cle/g, 'hero').replace(/:[a-zA-Z]+/g, 'x').replace(/\/x\/revisions\/x/, '/x/revisions/y')}'`)
+    const manquantes = [...new Set(routes)].filter((r) => !source.includes(r))
+    expect(manquantes).toEqual([])
+  })
+})
+
+// ─── S13 : bombe de décompression ────────────────────────────────────────────
+describe('S13 — images : bombe de décompression', () => {
+  /** PNG de 30 000 × 30 000 pixels (900 Mpx) qui pèse ~110 Ko. */
+  async function pngGeant(): Promise<Uint8Array> {
+    const crc32 = (buf: Buffer) => {
+      let crc = 0xffffffff
+      for (const octet of buf) {
+        let c = (crc ^ octet) & 0xff
+        for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1
+        crc = (crc >>> 8) ^ c
+      }
+      return (crc ^ 0xffffffff) >>> 0
+    }
+    const bloc = (type: string, data: Buffer) => {
+      const longueur = Buffer.alloc(4)
+      longueur.writeUInt32BE(data.length)
+      const td = Buffer.concat([Buffer.from(type), data])
+      const crc = Buffer.alloc(4)
+      crc.writeUInt32BE(crc32(td))
+      return Buffer.concat([longueur, td, crc])
+    }
+    const cote = 30_000
+    const ihdr = Buffer.alloc(13)
+    ihdr.writeUInt32BE(cote, 0)
+    ihdr.writeUInt32BE(cote, 4)
+    ihdr[8] = 1 // 1 bit par pixel, niveaux de gris
+    const ligne = Buffer.alloc(1 + cote / 8)
+    const deflate = zlib.createDeflate({ level: 9 })
+    const morceaux: Buffer[] = []
+    deflate.on('data', (d: Buffer) => morceaux.push(d))
+    const fin = new Promise<void>((r) => deflate.on('end', () => r()))
+    for (let i = 0; i < cote; i++) deflate.write(ligne)
+    deflate.end()
+    await fin
+    return new Uint8Array(
+      Buffer.concat([
+        Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]),
+        bloc('IHDR', ihdr),
+        bloc('IDAT', Buffer.concat(morceaux)),
+        bloc('IEND', Buffer.alloc(0)),
+      ]),
+    )
+  }
+
+  it('refusée avant décodage (pixels plafonnés), rien d’écrit', async () => {
+    const png = await pngGeant()
+    expect(png.length).toBeLessThan(1024 * 1024)
+    const dossier = fs.mkdtempSync(path.join(os.tmpdir(), 'fwt-bombe-'))
+    try {
+      await expect(traiterImage(png, dossier, 8 * 1024 * 1024)).rejects.toMatchObject({ code: 'invalid_image' })
+      expect(fs.readdirSync(dossier)).toEqual([])
+    } finally {
+      fs.rmSync(dossier, { recursive: true, force: true })
+    }
+  })
+})

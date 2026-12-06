@@ -1,0 +1,82 @@
+{
+    "_comment": "FiveM Website Template - https://github.com/CGS-Group/fivem-website-template",
+    "meta": {
+        "version": "PTDL_v2",
+        "update_url": null
+    },
+    "exported_at": "2026-12-06T00:00:00+00:00",
+    "name": "FiveM Website Template",
+    "author": "noreply@example.com",
+    "description": "Website for a FiveM server with a built-in admin panel and Discord login. Runs the official Docker image; data is stored in /home/container/data. Open /setup after the first start (the setup code is printed in the console).",
+    "features": null,
+    "docker_images": {
+        "FiveM Website Template (latest)": "ghcr.io/cgs-group/fivem-website-template:latest"
+    },
+    "file_denylist": [],
+    "startup": "node /app/dist/server/index.js",
+    "config": {
+        "files": "{}",
+        "startup": "{\r\n    \"done\": \"Site disponible sur\"\r\n}",
+        "logs": "{}",
+        "stop": "^C"
+    },
+    "scripts": {
+        "installation": {
+            "script": "#!/bin/bash\n# Nothing to download: the application is inside the Docker image.\n# Only the data folder is created in the server's storage.\nmkdir -p /mnt/server/data\necho \"Done. Start the server, then open /setup in your browser.\"\n",
+            "container": "debian:bookworm-slim",
+            "entrypoint": "bash"
+        }
+    },
+    "variables": [
+        {
+            "name": "Data folder",
+            "description": "Where the database, uploads, backups and generated secrets are stored. Keep it inside /home/container so it is persisted.",
+            "env_variable": "DATA_DIR",
+            "default_value": "/home/container/data",
+            "user_viewable": true,
+            "user_editable": false,
+            "rules": "required|string|max:200",
+            "field_type": "text"
+        },
+        {
+            "name": "Site address",
+            "description": "Public address of the site, e.g. https://play.my-server.com (no trailing slash). Leave empty to use the address seen during the /setup wizard.",
+            "env_variable": "SITE_URL",
+            "default_value": "",
+            "user_viewable": true,
+            "user_editable": true,
+            "rules": "nullable|string|max:200",
+            "field_type": "text"
+        },
+        {
+            "name": "Behind a reverse proxy",
+            "description": "Set to 1 ONLY if the site is reachable exclusively through a trusted reverse proxy (nginx, Caddy, Traefik). Leave empty if visitors connect directly to the allocated port.",
+            "env_variable": "TRUST_PROXY",
+            "default_value": "",
+            "user_viewable": true,
+            "user_editable": true,
+            "rules": "nullable|string|in:0,1",
+            "field_type": "text"
+        },
+        {
+            "name": "Administrator Discord IDs",
+            "description": "Optional. Discord user IDs of the administrators, comma-separated.",
+            "env_variable": "ADMIN_DISCORD_IDS",
+            "default_value": "",
+            "user_viewable": true,
+            "user_editable": true,
+            "rules": "nullable|string|max:500",
+            "field_type": "text"
+        },
+        {
+            "name": "FiveM server code",
+            "description": "Optional. cfx.re code of your FiveM server (the end of https://cfx.re/join/xxxxxx), for the Play buttons and live status. Can also be set in the admin panel.",
+            "env_variable": "FIVEM_SERVER_CODE",
+            "default_value": "",
+            "user_viewable": true,
+            "user_editable": true,
+            "rules": "nullable|string|max:16",
+            "field_type": "text"
+        }
+    ]
+}

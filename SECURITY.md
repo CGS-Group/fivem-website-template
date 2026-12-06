@@ -1,0 +1,64 @@
+# Security
+
+English · [Français](SECURITY.fr.md)
+
+## Reporting a vulnerability
+
+Please do **not** open a public issue for a security vulnerability.
+
+Use GitHub's private reporting: the repository's **Security** tab, then **Report a vulnerability** ("Private vulnerability reporting"). Please include:
+
+- the version (tag or commit) and how you deploy (Docker, Node, reverse proxy used);
+- the steps to reproduce and the impact you observed;
+- if possible, a suggested fix.
+
+We acknowledge reports within 7 days and keep you informed until a fix is released. The vulnerability is then described in a GitHub security advisory, with credit to you if you wish.
+
+## Supported versions
+
+| Version | Security fixes |
+| --- | --- |
+| Latest release (`main` branch) | yes |
+| Older versions | no: please update |
+
+This is a self-hosted template: each operator applies updates (`docker compose pull && docker compose up -d`, or `git pull` and rebuild their own image).
+
+## Deployment best practices
+
+### HTTPS and public address
+
+- Always serve the site over **HTTPS**, behind a proxy (Caddy, Traefik, nginx…) that handles the certificate. `install.sh` and `docker-compose.caddy.yml` do it for you.
+- The public address of the site is **saved at install time**: the one you use for the `/setup` wizard (run it from your domain over HTTPS). From then on, canonical links, the sitemap, the Discord redirect URL and the origin check no longer use the `Host` header sent by the client. An ADMIN can change it in the settings; **`SITE_URL`** (e.g. `https://my-server.com`), when set, always wins.
+- Over HTTPS, session cookies are `Secure` (`__Secure-` prefix), `HttpOnly` and `SameSite=Lax`, and HSTS is sent (`max-age=31536000`). Add `includeSubDomains` or `preload` in your proxy only if your whole domain is served over HTTPS.
+
+### Proxy and `TRUST_PROXY`
+
+- Enable `TRUST_PROXY=1` only if the server is reachable **only** through your proxy (port 3000 not exposed publicly, or firewalled). Otherwise a client can forge its IP address and, during setup, the site address.
+- With `TRUST_PROXY=1`, the IP used is the **last** value of `X-Forwarded-For` (the one added by your proxy). Configure the proxy to append or replace that header (default in Caddy and Traefik; with nginx: `proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;`).
+- Behind several proxies (a CDN, then a local proxy), every request may seem to come from the same proxy: per-IP rate limits then apply to all visitors together.
+
+### Installation
+
+- The **setup code** is only printed in the server logs: do not share those logs until `/setup` is finished.
+- Finish the setup right after the first start. Once the owner is set, `/setup` is gone for good.
+- Never set `NODE_ENV=test` in production (simulated login used by automated tests; it stays closed outside the loopback interface anyway).
+
+### Data and backups
+
+- The **`/data`** volume holds the whole state of the site: SQLite database (`app.db`), `secrets.json` (session secret and setup code), uploaded images (`uploads/`) and automatic backups (`backups/`, the last 5, made before each migration).
+- Back up `/data` regularly **off the server**, and protect those backups like secrets: `secrets.json` can sign sessions and decrypt the Discord application secret.
+- `AUTH_SECRET` can be provided by the environment (secret manager): it is then never written to disk. Changing it signs everyone out and requires re-entering the Discord secret in `/setup`.
+- The server runs as a non-root user (`node`, uid 1000) and only `/data` is writable. The image entrypoint starts as root only long enough to give `/data` to that user (without following symbolic links), then drops its privileges.
+
+### Accounts and roles
+
+- Grant the ADMIN role sparingly: an ADMIN manages the settings and EDITOR roles. Only an OWNER can grant or remove ADMIN, and the last OWNER cannot be removed.
+- Removing an account's rights closes its sessions immediately.
+
+## Measures in place
+
+- Pages and API: strict CSP (`script-src 'self'`, no inline script), pages never framed except the admin preview, `nosniff`, `Referrer-Policy`, `Permissions-Policy`, `Cross-Origin-Opener-Policy`.
+- Writes: origin checked (`Origin` header required), role checked in every route, rate limits (login, setup, writes, uploads, search), JSON body limited to 1 MB.
+- Content: strict schemas; rules and legal page documents sanitized on write (`http(s)`, `mailto` and relative links only, YouTube videos only) and checked again on display.
+- Images: real type checked (signature), SVG refused, re-encoded to WebP (metadata stripped), size and pixel count capped, random names.
+- Outgoing requests (FiveM status, Discord members): fixed hosts, validated codes, redirects refused, bounded timeout and response size, 60 s cache. Visitors' browsers never contact FiveM or Discord.

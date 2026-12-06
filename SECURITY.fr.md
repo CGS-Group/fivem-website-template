@@ -1,0 +1,112 @@
+# Sécurité
+
+[English](SECURITY.md) · Français
+
+## Signaler une faille
+
+Merci de ne **pas** ouvrir d'issue publique pour une faille de sécurité.
+
+Utilisez le signalement privé de GitHub : onglet **Security** du dépôt, puis
+**Report a vulnerability** (« Private vulnerability reporting »). Décrivez :
+
+- la version (commit ou étiquette) et le mode de déploiement (Docker, Node,
+  proxy utilisé) ;
+- les étapes pour reproduire, l'impact constaté ;
+- si possible, une piste de correctif.
+
+Nous accusons réception sous 7 jours et vous tenons informé jusqu'au
+correctif. Une fois celui-ci publié, la faille est décrite dans un avis de
+sécurité GitHub, avec votre nom si vous le souhaitez.
+
+## Versions prises en charge
+
+| Version | Correctifs de sécurité |
+| --- | --- |
+| Dernière version publiée (branche `main`) | oui |
+| Versions antérieures | non : mettez à jour |
+
+Le projet est un modèle auto-hébergé : chaque exploitant applique lui-même les
+mises à jour (`docker compose pull && docker compose up -d`, ou `git pull`
+puis reconstruction de sa propre image).
+
+## Bonnes pratiques de déploiement
+
+### HTTPS et adresse publique
+
+- Servez toujours le site en **HTTPS**, derrière un proxy (Caddy, Traefik,
+  nginx…) qui gère le certificat.
+- L'adresse publique du site est **enregistrée à l'installation** : celle
+  utilisée pour l'assistant `/setup` (lancez-le depuis votre domaine en
+  HTTPS). Ensuite, liens canoniques, sitemap, URL de retour de Discord et
+  contrôle d'origine n'utilisent plus l'en-tête `Host` envoyé par le client.
+  Elle est modifiable par un ADMIN dans les réglages ; **`SITE_URL`**
+  (ex. `https://mon-serveur.fr`), si elle est définie, prime toujours.
+- En HTTPS, les cookies de session sont `Secure` (préfixe `__Secure-`),
+  `HttpOnly` et `SameSite=Lax`, et l'en-tête HSTS est envoyé
+  (`max-age=31536000`). Ajoutez `includeSubDomains` ou `preload` dans votre
+  proxy seulement si tout votre domaine est en HTTPS.
+
+### Proxy et `TRUST_PROXY`
+
+- N'activez `TRUST_PROXY=1` que si le serveur n'est joignable **que** par
+  votre proxy (port 3000 non exposé publiquement, ou pare-feu). Sinon, un
+  client peut falsifier son adresse IP et l'adresse du site.
+- Avec `TRUST_PROXY=1`, l'IP retenue est la **dernière** valeur de
+  `X-Forwarded-For` (celle ajoutée par votre proxy). Configurez le proxy pour
+  qu'il ajoute ou remplace cet en-tête (comportement par défaut de Caddy et
+  Traefik ; avec nginx :
+  `proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;`).
+- Derrière plusieurs proxys (CDN puis proxy local), toutes les requêtes
+  peuvent sembler venir du même proxy : les limites de débit par IP
+  s'appliquent alors à tous les visiteurs ensemble.
+
+### Installation
+
+- Le **code d'installation** n'est affiché que dans les journaux du serveur :
+  ne partagez pas ces journaux tant que `/setup` n'est pas terminé.
+- Terminez l'installation juste après le premier démarrage. Une fois le
+  propriétaire désigné, `/setup` n'existe plus, définitivement.
+- Ne définissez jamais `NODE_ENV=test` en production (connexion simulée des
+  tests automatisés ; elle reste de toute façon fermée hors boucle locale).
+
+### Données et sauvegardes
+
+- Le volume **`/data`** contient tout l'état du site : base SQLite
+  (`app.db`), `secrets.json` (secret de session et code d'installation),
+  images envoyées (`uploads/`) et sauvegardes automatiques (`backups/`, les
+  5 dernières, faites avant chaque migration).
+- Sauvegardez régulièrement `/data` **hors du serveur**, et protégez ces
+  sauvegardes comme des secrets : `secrets.json` permet de signer des
+  sessions et de déchiffrer le secret de l'application Discord.
+- `AUTH_SECRET` peut être fourni par l'environnement (gestionnaire de
+  secrets) : il n'est alors jamais écrit sur le disque. Le changer déconnecte
+  tout le monde et oblige à ressaisir le secret Discord dans `/setup`.
+- Le serveur tourne sous un utilisateur non root (`node`, uid 1000) ; seul
+  `/data` est inscriptible. Le point d'entrée de l'image démarre en root le
+  seul temps de rendre `/data` à cet utilisateur (sans suivre les liens
+  symboliques), puis abandonne ses droits.
+
+### Comptes et rôles
+
+- Donnez le rôle ADMIN avec parcimonie : un ADMIN gère les réglages et les
+  rôles EDITOR. Seul un propriétaire (OWNER) nomme ou retire un ADMIN, et le
+  dernier propriétaire ne peut pas être retiré.
+- Retirer les droits d'un compte ferme immédiatement ses sessions.
+
+## Mesures en place
+
+- Pages et API : CSP stricte (`script-src 'self'`, aucun script en ligne),
+  pages jamais encadrées hors aperçu de l'administration, `nosniff`,
+  `Referrer-Policy`, `Permissions-Policy`, `Cross-Origin-Opener-Policy`.
+- Écritures : origine vérifiée (en-tête `Origin` obligatoire), rôle vérifié
+  dans chaque route, limites de débit (connexion, installation, écritures,
+  envois d'images, recherche), corps JSON limité à 1 Mo.
+- Contenu : schémas stricts, documents du règlement et des pages légales
+  assainis à l'écriture (liens `http(s)`/`mailto`/relatifs seulement, vidéos
+  YouTube seulement), revérifiés à l'affichage.
+- Images : type réel vérifié (signature), SVG refusé, ré-encodage WebP
+  (métadonnées retirées), taille et nombre de pixels plafonnés, noms
+  aléatoires.
+- Appels sortants (statut FiveM, membres Discord) : hôtes fixes, codes
+  validés, redirections refusées, délai et taille de réponse bornés, cache de
+  60 s. Le navigateur des visiteurs ne contacte ni FiveM ni Discord.

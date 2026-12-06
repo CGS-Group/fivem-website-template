@@ -1,0 +1,44 @@
+# FiveM Website Template with Caddy: automatic HTTPS (Let's Encrypt).
+#
+# Requirements: a domain whose DNS record (A/AAAA) points to this server, and
+# ports 80 and 443 open.
+#
+#   DOMAIN=my-server.com docker compose -f docker-compose.caddy.yml up -d
+#   docker compose -f docker-compose.caddy.yml logs site    # setup code
+#
+# (or put DOMAIN=my-server.com in a .env file next to this file; install.sh
+# does exactly that).
+#
+# The site is only reachable through Caddy (no published port), so
+# TRUST_PROXY is safe to enable.
+services:
+  site:
+    image: ghcr.io/cgs-group/fivem-website-template:latest
+    restart: unless-stopped
+    environment:
+      TRUST_PROXY: "1"
+      SITE_URL: https://${DOMAIN:?set DOMAIN, e.g. DOMAIN=my-server.com}
+      # Optional variables (see .env.example):
+      # ADMIN_DISCORD_IDS: "your-discord-user-id"
+      # FIVEM_SERVER_CODE: ""
+    volumes:
+      - fwt-data:/data
+
+  caddy:
+    image: caddy:2
+    restart: unless-stopped
+    depends_on:
+      - site
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"
+    command: caddy reverse-proxy --from ${DOMAIN} --to site:3000
+    volumes:
+      - caddy-data:/data
+      - caddy-config:/config
+
+volumes:
+  fwt-data:
+  caddy-data:
+  caddy-config:

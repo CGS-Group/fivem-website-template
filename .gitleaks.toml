@@ -1,0 +1,16 @@
+# Configuration gitleaks du dépôt : règles par défaut.
+title = "gitleaks fivem-website-template"
+
+[extend]
+useDefault = true
+
+# Aucune exception. Si une valeur
+# publique doit un jour être tolérée, ajouter une exception ciblée qui exige à
+# la fois le chemin ET la valeur exacte, par exemple :
+#
+# [[allowlists]]
+# description = "…"
+# condition = "AND"
+# regexTarget = "match"
+# paths = ['''^chemin/du/fichier$''']
+# regexes = ['''valeur-exacte''']

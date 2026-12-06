@@ -1,0 +1,184 @@
+/*
+  Feuille de l'administration : chargée avec le code de l'administration
+  (jamais sur les pages publiques). Utilitaires Tailwind des dossiers admin/
+  et ui/ seulement ; la remise à zéro et le fond viennent de index.css.
+*/
+@layer theme, base, components, utilities;
+@import 'tailwindcss/theme.css' layer(theme);
+@import 'tailwindcss/utilities.css' layer(utilities) source(none);
+@import '../theme.css';
+@source '.';
+@source '../ui';
+
+/* Contenu de l'éditeur de texte riche (Tiptap). */
+@layer components {
+  .editeur-riche .ProseMirror {
+    min-height: 16rem;
+    padding: 1rem 1.25rem;
+    outline: none;
+    color: rgb(255 255 255 / 0.75);
+    font-size: 0.9375rem;
+    line-height: 1.7;
+  }
+  .editeur-riche .ProseMirror > * + * {
+    margin-top: 0.75rem;
+  }
+  .editeur-riche h1,
+  .editeur-riche h2 {
+    font-family: var(--font-bebas);
+    font-size: 1.75rem;
+    letter-spacing: 0.02em;
+    color: white;
+    line-height: 1.2;
+  }
+  .editeur-riche h3,
+  .editeur-riche h4 {
+    font-weight: 600;
+    font-size: 1.0625rem;
+    color: white;
+  }
+  .editeur-riche ul {
+    list-style: disc;
+    padding-left: 1.5rem;
+  }
+  .editeur-riche ol {
+    list-style: decimal;
+    padding-left: 1.5rem;
+  }
+  .editeur-riche ul[data-variant='plain'] {
+    list-style: none;
+    padding-left: 0;
+  }
+  .editeur-riche ul[data-variant='tight'] li + li {
+    margin-top: 0;
+  }
+  .editeur-riche li + li {
+    margin-top: 0.25rem;
+  }
+  .editeur-riche p[data-variant='muted'] {
+    color: rgb(255 255 255 / 0.45);
+  }
+  .editeur-riche a {
+    color: var(--color-crimson-light);
+    text-decoration: underline;
+  }
+  .editeur-riche strong {
+    color: white;
+    font-weight: 600;
+  }
+  .editeur-riche code {
+    font-family: ui-monospace, monospace;
+    font-size: 0.85em;
+    background: rgb(255 255 255 / 0.08);
+    border-radius: 0.25rem;
+    padding: 0.1em 0.3em;
+  }
+  .editeur-riche pre {
+    background: rgb(0 0 0 / 0.4);
+    border: 1px solid rgb(255 255 255 / 0.08);
+    border-radius: 0.5rem;
+    padding: 0.75rem 1rem;
+  }
+  .editeur-riche pre code {
+    background: none;
+    padding: 0;
+  }
+  .editeur-riche blockquote {
+    border: 1px solid rgb(255 255 255 / 0.08);
+    background: rgb(255 255 255 / 0.03);
+    border-radius: 0.5rem;
+    padding: 0.75rem 1rem;
+  }
+  .editeur-riche hr {
+    border: 0;
+    border-top: 1px solid rgb(255 255 255 / 0.1);
+    margin: 1.25rem 0;
+  }
+  .editeur-riche [data-type='callout'] {
+    border-left: 3px solid #60a5fa;
+    background: rgb(96 165 250 / 0.08);
+    border-radius: 0.5rem;
+    padding: 0.75rem 1rem;
+  }
+  .editeur-riche [data-type='callout'][data-variant='warning'] {
+    border-color: #f59e0b;
+    background: rgb(245 158 11 / 0.08);
+  }
+  .editeur-riche [data-type='callout'][data-variant='danger'] {
+    border-color: #ef4444;
+    background: rgb(239 68 68 / 0.08);
+  }
+  .editeur-riche [data-type='callout'][data-variant='success'] {
+    border-color: #22c55e;
+    background: rgb(34 197 94 / 0.08);
+  }
+  .editeur-riche [data-type='callout'][data-variant='tip'] {
+    border-color: var(--color-crimson-light);
+    background: rgb(221 86 24 / 0.08);
+  }
+  .editeur-riche [data-type='callout']::before {
+    content: attr(data-variant);
+    display: block;
+    font-size: 0.6875rem;
+    text-transform: uppercase;
+    letter-spacing: 0.08em;
+    color: rgb(255 255 255 / 0.4);
+    margin-bottom: 0.25rem;
+  }
+  .editeur-riche details {
+    border: 1px solid rgb(255 255 255 / 0.1);
+    border-radius: 0.5rem;
+    padding: 0.5rem 0.75rem;
+  }
+  .editeur-riche summary {
+    font-weight: 600;
+    color: white;
+    cursor: text;
+  }
+  .editeur-riche [data-type='details-content'] {
+    margin-top: 0.5rem;
+  }
+  .editeur-riche [data-type='tabs'] {
+    border: 1px solid rgb(255 255 255 / 0.1);
+    border-radius: 0.5rem;
+    padding: 0.5rem;
+  }
+  .editeur-riche [data-type='tabs-item'] {
+    border-radius: 0.375rem;
+    background: rgb(255 255 255 / 0.03);
+    padding: 0.5rem 0.75rem;
+  }
+  .editeur-riche [data-type='tabs-item'] + [data-type='tabs-item'] {
+    margin-top: 0.5rem;
+  }
+  .editeur-riche [data-type='tabs-item']::before {
+    content: 'Onglet : ' attr(data-label);
+    display: block;
+    font-size: 0.75rem;
+    font-weight: 600;
+    color: var(--color-crimson-light);
+    margin-bottom: 0.25rem;
+  }
+  .editeur-riche [data-type='embed'] {
+    aspect-ratio: 16 / 9;
+    max-width: 32rem;
+    border-radius: 0.5rem;
+    overflow: hidden;
+    background: black;
+  }
+  .editeur-riche [data-type='embed'] iframe {
+    width: 100%;
+    height: 100%;
+    border: 0;
+  }
+  .editeur-riche [data-type='embed'].ProseMirror-selectednode {
+    outline: 2px solid var(--color-crimson-light);
+  }
+  .editeur-riche .ProseMirror p.vide:first-child::before {
+    content: attr(data-placeholder);
+    color: rgb(255 255 255 / 0.25);
+    float: left;
+    height: 0;
+    pointer-events: none;
+  }
+}

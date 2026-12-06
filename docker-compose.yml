@@ -1,0 +1,26 @@
+# FiveM Website Template: minimal setup (site on http://localhost:3000).
+#
+#   docker compose up -d
+#   docker compose logs site    # setup code for http://localhost:3000/setup
+#
+# Update: docker compose pull && docker compose up -d
+# Automatic HTTPS with Caddy: see docker-compose.caddy.yml.
+services:
+  site:
+    image: ghcr.io/cgs-group/fivem-website-template:latest
+    restart: unless-stopped
+    ports:
+      - "3000:3000"
+    volumes:
+      - fwt-data:/data
+    # Every variable is optional (see .env.example).
+    # environment:
+    #   SITE_URL: https://my-server.com      # public address (default: the one used during setup)
+    #   TRUST_PROXY: "1"                     # only behind a trusted reverse proxy
+    #   ADMIN_DISCORD_IDS: "your-discord-user-id"
+    #   DISCORD_CLIENT_ID: ""                # default: entered in /setup
+    #   DISCORD_CLIENT_SECRET: ""
+    #   FIVEM_SERVER_CODE: ""                # cfx.re code (live server status)
+
+volumes:
+  fwt-data:
