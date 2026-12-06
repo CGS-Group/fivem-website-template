@@ -2,7 +2,7 @@
 
 All notable changes to this project are documented here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses [Semantic Versioning](https://semver.org/).
 
-## [Unreleased]
+## [1.0.2] - 2026-12-06
 
 ### Changed
 
@@ -41,5 +41,6 @@ First public release.
 - `docker-compose.yml`, `docker-compose.caddy.yml` (automatic HTTPS), `install.sh` for Debian/Ubuntu VPS, guides for Dokploy, Coolify, Pterodactyl (egg), Railway and existing reverse proxies.
 - Documentation in English and French, CI (typecheck, tests, build, secret scan, audit, Docker smoke test) and Dependabot.
 
+[1.0.2]: https://github.com/CGS-Group/fivem-website-template/releases/tag/v1.0.2
 [1.0.1]: https://github.com/CGS-Group/fivem-website-template/releases/tag/v1.0.1
 [1.0.0]: https://github.com/CGS-Group/fivem-website-template/releases/tag/v1.0.0
