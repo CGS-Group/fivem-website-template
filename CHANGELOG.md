@@ -4,6 +4,8 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ## [Unreleased]
 
+## [1.1.1] - 2026-12-11
+
 ### Fixed
 
 - Image publishing: the build provenance is signed in its own job (`attester`), after the tags are set, with up to three attempts a few minutes apart. When the Sigstore transparency log is down, *Re-run failed jobs* now runs the signature alone: no new approval, and the tags are not set again (at the 1.1.0 release, re-running the failed job set the tags again on a new index, with another digest).
@@ -84,6 +86,7 @@ First public release.
 - `docker-compose.yml`, `docker-compose.caddy.yml` (automatic HTTPS), `install.sh` for Debian/Ubuntu VPS, guides for Dokploy, Coolify, Pterodactyl (egg), Railway and existing reverse proxies.
 - Documentation in English and French, CI (typecheck, tests, build, secret scan, audit, Docker smoke test) and Dependabot.
 
+[1.1.1]: https://github.com/CGS-Group/fivem-website-template/releases/tag/v1.1.1
 [1.1.0]: https://github.com/CGS-Group/fivem-website-template/releases/tag/v1.1.0
 [1.0.2]: https://github.com/CGS-Group/fivem-website-template/releases/tag/v1.0.2
 [1.0.1]: https://github.com/CGS-Group/fivem-website-template/releases/tag/v1.0.1
