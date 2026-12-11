@@ -3,7 +3,7 @@
 # Image unique du site : rendu serveur, API, administration et base SQLite,
 # dans un seul processus Node, sur un seul port.
 #
-#   docker run -p 3000:3000 -v fwt-data:/data ghcr.io/cgs-group/fivem-website-template:latest
+#   docker run -p 127.0.0.1:3000:3000 -v fwt-data:/data ghcr.io/cgs-group/fivem-website-template:latest
 #
 # Aucune variable n'est obligatoire : ouvrir http://localhost:3000/setup et
 # suivre l'assistant (le code d'installation s'affiche dans les journaux).

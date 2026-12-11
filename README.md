@@ -71,10 +71,12 @@ Make it yours from the admin panel: server name, logo, texts, images, Discord li
 With [Docker](https://docs.docker.com/get-docker/) installed:
 
 ```sh
-docker run -d --name fivem-website -p 3000:3000 -v fwt-data:/data ghcr.io/cgs-group/fivem-website-template:latest
+docker run -d --name fivem-website -p 127.0.0.1:3000:3000 -v fwt-data:/data ghcr.io/cgs-group/fivem-website-template:latest
 ```
 
 Open <http://localhost:3000>: the demo site is already there. Then go to <http://localhost:3000/setup> and follow the wizard (see [First launch](#first-launch-and-setup-code)).
+
+The port is published on this machine only (`127.0.0.1`), to try the site locally. For a public server, use the [VPS install with HTTPS](#install-on-a-vps-with-https) or [`docker-compose.caddy.yml`](docker-compose.caddy.yml): the site is then served over HTTPS only.
 
 Prefer Docker Compose? Download [`docker-compose.yml`](docker-compose.yml) and run `docker compose up -d`.
 

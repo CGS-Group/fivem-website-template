@@ -69,10 +69,12 @@ Faites-en le vôtre depuis l'administration : nom du serveur, logo, textes, imag
 Avec [Docker](https://docs.docker.com/get-docker/) installé :
 
 ```sh
-docker run -d --name fivem-website -p 3000:3000 -v fwt-data:/data ghcr.io/cgs-group/fivem-website-template:latest
+docker run -d --name fivem-website -p 127.0.0.1:3000:3000 -v fwt-data:/data ghcr.io/cgs-group/fivem-website-template:latest
 ```
 
 Ouvrez <http://localhost:3000> : le site de démonstration est déjà là. Allez ensuite sur <http://localhost:3000/setup> et suivez l'assistant (voir [Premier lancement](#premier-lancement-et-code-dinstallation)).
+
+Le port n'est publié que sur cette machine (`127.0.0.1`), pour essayer le site en local. Pour un serveur public, utilisez l'[installation sur un VPS avec HTTPS](#installation-sur-un-vps-avec-https) ou [`docker-compose.caddy.yml`](docker-compose.caddy.yml) : le site n'est alors servi qu'en HTTPS.
 
 Vous préférez Docker Compose ? Téléchargez [`docker-compose.yml`](docker-compose.yml) puis lancez `docker compose up -d`.
 

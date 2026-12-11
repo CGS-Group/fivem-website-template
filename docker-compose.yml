@@ -9,8 +9,11 @@ services:
   site:
     image: ghcr.io/cgs-group/fivem-website-template:latest
     restart: unless-stopped
+    # Published on this machine only (127.0.0.1): enough to try the site
+    # locally, never reachable in clear text from the internet. For a public
+    # server, use docker-compose.caddy.yml or install.sh (automatic HTTPS).
     ports:
-      - "3000:3000"
+      - "127.0.0.1:3000:3000"
     volumes:
       - fwt-data:/data
     # Every variable is optional (see .env.example).
