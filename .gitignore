@@ -25,8 +25,15 @@ Thumbs.db
 # Claude
 .claude/
 
-# Données locales (base SQLite, sauvegardes, secrets générés)
+# Données locales (base SQLite, sauvegardes, secrets générés), y compris
+# hors du dossier par défaut (DATA_DIR personnalisé).
 data/
+**/secrets.json
+*.db
+*.db-wal
+*.db-shm
+**/backups/
+**/uploads/
 
 # Client Prisma généré (npm install / prisma generate)
 server/generated/

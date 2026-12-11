@@ -22,11 +22,19 @@ All notable changes to this project are documented here. The format follows [Kee
 - Data folder: at startup, `DATA_DIR` is set to 700 and `app.db`, `app.db-wal`, `app.db-shm` to 600, even if the folder already existed (a warning only if the volume refuses it).
 - Accounts: the owner can delete an account in **Admin › Users** (not their own, not another owner); its sessions and Discord link are deleted, and the activity log keeps the deletion without the account's name. The account gets its role back if it logs in again while still listed in `ADMIN_DISCORD_IDS` or holding a configured Discord role. Expired sessions are purged at startup and once a day. SECURITY.md lists the data kept.
 - Dependencies: `.npmrc` with `strict-allow-scripts=true` (an install script not reviewed in `allowScripts` makes the install fail; used by the Docker build too) and `min-release-age=7`; Dependabot waits 7 days before proposing a new version (14 for an npm major).
+- Encrypted values: decryption now requires a 16-byte AES-GCM authentication tag and a 12-byte IV (a truncated tag was accepted).
+- `AUTH_SECRET`: a trivial value set in the environment (few distinct characters, a repeated pattern or a sequence) now logs a strong warning at every start, without the secret; it still starts, so that an update breaks no installation. The docs suggest `openssl rand -base64 32`.
+- Files created by the server are private (`umask 077` at startup, before the backup and the migrations). Expired better-auth verifications (unfinished OAuth states) are deleted with the daily session purge. `.zst` files of the build are never served as is, like `.br` and `.gz`.
+- `.gitignore` and `.dockerignore`: `secrets.json`, SQLite databases, `backups/`, `uploads/`, `data` and `.env` are ignored in every folder (custom `DATA_DIR`).
+- Compose files (`docker-compose.yml`, `docker-compose.caddy.yml`, the one written by `install.sh`): the site container runs with `no-new-privileges`, a read-only root filesystem (a `/tmp` in memory) and every capability dropped except `CHOWN`, `DAC_OVERRIDE`, `FOWNER`, `SETUID` and `SETGID`, needed by the entrypoint as root; the server process has none. The CI starts the image with exactly these options (fresh volume, restart, files owned by root, host folder owned by root, no network) and checks that each capability is needed.
+- Caddy image pinned by version and digest (`caddy:2.11.9@sha256:…`) in `docker-compose.caddy.yml` and in the compose written by `install.sh`; Dependabot follows it (`docker-compose` ecosystem) and a test fails if the two copies differ.
+- CI: the gitleaks job also scans the commits of the pull request (or of the push), not only the files; `npm audit` also covers `tools/e2e`.
 
 ### Changed
 
 - Quick start: `docker-compose.yml` and the `docker run` command of the README publish port 3000 on `127.0.0.1` only (local trial). For a public server, use `install.sh` or `docker-compose.caddy.yml` (automatic HTTPS). If you served the site on port 3000 from another machine with the previous `docker-compose.yml`, switch to one of those.
 - `install.sh`: the generated `docker-compose.yml` loads `.env` (`env_file`), so variables added to `.env` reach the site and are kept when the script runs again; an existing `docker-compose.yml` that differs is kept as `docker-compose.yml.bak-<date>` (mode 600) before being rewritten, and the script says that the variables of its `environment:` block must be copied into `.env`. A domain containing a line break is refused.
+- FiveM server code: one rule for the settings, `FIVEM_SERVER_CODE` and the live status (3 to 16 letters or digits), saved and read in lowercase. Codes of 3 or 11 to 16 characters, or saved with capital letters, now get the live status (they were accepted but never queried).
 
 ## [1.0.2] - 2026-12-06
 

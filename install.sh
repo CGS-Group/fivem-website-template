@@ -118,7 +118,10 @@ chmod 600 .env
 sed -i -e '/^DOMAIN=/d' -e '/^IMAGE=/d' .env
 printf 'DOMAIN=%s\nIMAGE=%s\n' "$DOMAIN" "$IMAGE" >>.env
 
-# Same services as docker-compose.caddy.yml in the repository, plus env_file:
+# Same services as docker-compose.caddy.yml in the repository (same hardening,
+# same Caddy image: Dependabot does not see this copy, so bump the Caddy image
+# here together with docker-compose.caddy.yml; server/deploiement.test.ts
+# fails if they differ), plus env_file:
 # the variables of .env reach the site. Written to a temporary file first; an
 # existing docker-compose.yml that differs (changed by hand, or written by an
 # older version of this script) is kept as a timestamped copy (600) before
@@ -136,6 +139,24 @@ services:
   site:
     image: ${IMAGE:-ghcr.io/cgs-group/fivem-website-template:latest}
     restart: unless-stopped
+    # Hardening (proved by the CI docker job with the same options): no
+    # privilege gain, read-only root filesystem (only /data and /tmp are
+    # writable), and every capability dropped except the five the entrypoint
+    # needs, as root, to give /data to the node user and then drop root
+    # (docker/entrypoint.sh). The server itself runs as node, with none.
+    security_opt:
+      - no-new-privileges:true
+    read_only: true
+    tmpfs:
+      - /tmp
+    cap_drop:
+      - ALL
+    cap_add:
+      - CHOWN
+      - DAC_OVERRIDE
+      - FOWNER
+      - SETUID
+      - SETGID
     # Optional variables (see .env.example in the repository), e.g.
     # ADMIN_DISCORD_IDS=your-discord-user-id or FIVEM_SERVER_CODE=abc123.
     env_file: .env
@@ -146,7 +167,7 @@ services:
       - fwt-data:/data
 
   caddy:
-    image: caddy:2
+    image: caddy:2.11.9@sha256:ba5419d52b77fc3e52d78418342ed27f009d9d36dbae790d12a5dfbbde1b4ab7
     restart: unless-stopped
     depends_on:
       - site

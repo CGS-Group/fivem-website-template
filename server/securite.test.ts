@@ -1,5 +1,5 @@
 // Régressions de sécurité : chaque cas (S1, S2…) est couvert par un test.
-import { createHmac } from 'node:crypto'
+import { createCipheriv, createHmac, hkdfSync, randomBytes } from 'node:crypto'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
@@ -7,7 +7,8 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } 
 import type { Db } from './db.ts'
 import { creerApp } from './app.ts'
 import { creerGestionnaireAuth, recalculerRoles, USAGE_SECRET_DISCORD } from './auth.ts'
-import { chiffrer } from './crypto.ts'
+import { chiffrer, dechiffrer } from './crypto.ts'
+import { loadEnv } from './env.ts'
 import { modeSecoursActif } from './setup.ts'
 import { rolesDuMembre } from './discord.ts'
 import {
@@ -1504,5 +1505,162 @@ describe('Relecture lot C — limiteur et clé d’adresse', () => {
     expect(cleAdresseIp('[::ffff:203.0.113.7]:80')).toBe('203.0.113.7')
     expect(cleAdresseIp('')).toBe('inconnue')
     expect(cleAdresseIp('   ')).toBe('inconnue')
+  })
+})
+
+// ─── Lot D : points mineurs de l'audit de défense ───────────────────────────
+describe('FIC-5 — code FiveM : un seul motif (réglages, FIVEM_SERVER_CODE, relais de statut)', () => {
+  const base = DEFAULTS.reglages
+  const appelsFivem = () => {
+    const urls: string[] = []
+    const fn = (async (url: string | URL | Request) => {
+      urls.push(String(url))
+      return new Response(JSON.stringify({ Data: { clients: 1, sv_maxclients: 8 } }))
+    }) as typeof fetch
+    return { urls, fn }
+  }
+
+  it('3 à 16 lettres ou chiffres partout ; au-delà, refusé partout', async () => {
+    for (const code of ['abc', 'abcdefghij123456']) {
+      expect(ReglagesSchema.safeParse({ ...base, fivem: code }).success, code).toBe(true)
+      expect(loadEnv({ FIVEM_SERVER_CODE: code }).FIVEM_SERVER_CODE, code).toBe(code)
+      const { urls, fn } = appelsFivem()
+      expect((await creerStatutServeur({ fetch: fn })(code)).online, code).toBe(true)
+      expect(urls, code).toHaveLength(1)
+    }
+    for (const code of ['ab', 'abcdefghij1234567', 'abc-12', 'abc 12']) {
+      expect(ReglagesSchema.safeParse({ ...base, fivem: code }).success, code).toBe(false)
+      expect(() => loadEnv({ FIVEM_SERVER_CODE: code }), code).toThrow()
+      const { urls, fn } = appelsFivem()
+      expect(await creerStatutServeur({ fetch: fn })(code), code).toEqual({ online: false, players: 0, maxPlayers: 0 })
+      expect(urls, code).toHaveLength(0)
+    }
+  })
+
+  it('mis en minuscules à l’enregistrement et à la lecture de la variable', () => {
+    const r = ReglagesSchema.safeParse({ ...base, fivem: 'AbC123' })
+    expect(r.success && r.data.fivem).toBe('abc123')
+    expect(loadEnv({ FIVEM_SERVER_CODE: 'AbC123' }).FIVEM_SERVER_CODE).toBe('abc123')
+  })
+
+  it('un code déjà enregistré en majuscules est toujours interrogé (en minuscules)', async () => {
+    const { urls, fn } = appelsFivem()
+    expect((await creerStatutServeur({ fetch: fn })('ABC123')).online).toBe(true)
+    expect(urls).toEqual(['https://servers-frontend.fivem.net/api/servers/single/abc123'])
+  })
+})
+
+describe('SEC-4 — déchiffrement : étiquette de 16 octets et IV de 12 octets exactement', () => {
+  const SECRET = 'secret-de-test-'.padEnd(48, 'x')
+  const cle = () => Buffer.from(hkdfSync('sha256', SECRET, 'fivem-website-template', 'usage', 32))
+  const b64 = (b: Buffer) => b.toString('base64url')
+
+  it('valeur normale : déchiffrée', () => {
+    expect(dechiffrer(chiffrer('bonjour', SECRET, 'usage'), SECRET, 'usage')).toBe('bonjour')
+  })
+
+  it('étiquette tronquée (12 ou 4 octets) : refusée', () => {
+    const [v, iv, tag, chiffre] = chiffrer('bonjour', SECRET, 'usage').split('.')
+    for (const n of [12, 4]) {
+      const court = b64(Buffer.from(tag!, 'base64url').subarray(0, n))
+      expect(() => dechiffrer([v, iv, court, chiffre].join('.'), SECRET, 'usage'), `${n} octets`).toThrow()
+    }
+  })
+
+  it('IV d’une autre longueur que 12 octets : refusé, même correctement chiffré', () => {
+    const iv = randomBytes(16)
+    const c = createCipheriv('aes-256-gcm', cle(), iv)
+    c.setAAD(Buffer.from('usage'))
+    const chiffre = Buffer.concat([c.update('bonjour', 'utf8'), c.final()])
+    const jeton = ['v1', b64(iv), b64(c.getAuthTag()), b64(chiffre)].join('.')
+    expect(() => dechiffrer(jeton, SECRET, 'usage')).toThrow()
+  })
+})
+
+describe('SEC-6 — AUTH_SECRET trivial : avertissement fort, démarrage maintenu', () => {
+  let dossier: string
+  beforeEach(() => {
+    dossier = fs.mkdtempSync(path.join(os.tmpdir(), 'fwt-sec6-'))
+  })
+  afterEach(() => fs.rmSync(dossier, { recursive: true, force: true }))
+
+  const charger = (secret: string) => {
+    const messages: string[] = []
+    const s = chargerSecrets(dossier, secret, (m) => void messages.push(m))
+    return { s, messages }
+  }
+
+  it.each([
+    ['un seul caractère répété', 'a'.repeat(32)],
+    ['motif court répété', 'abc'.repeat(12)],
+    ['motif de 10 répété', '0123456789'.repeat(4)],
+    ['peu de caractères distincts', 'aabbaabbabababbbaaabbbabababaabbabab'],
+    ['suite de caractères', 'abcdefghijklmnopqrstuvwxyz012345'],
+  ])('%s : avertit sans écrire le secret, et démarre', (_nom, secret) => {
+    const { s, messages } = charger(secret)
+    expect(s.authSecret).toBe(secret)
+    const avert = messages.find((m) => m.includes('AUTH_SECRET'))
+    expect(avert).toBeDefined()
+    expect(avert).toContain('openssl rand -base64 32')
+    for (const m of messages) expect(m).not.toContain(secret)
+  })
+
+  it.each([
+    ['openssl rand -base64 32', randomBytes(32).toString('base64')],
+    ['openssl rand -hex 32', randomBytes(32).toString('hex')],
+    ['base64url de 48 caractères', randomBytes(36).toString('base64url')],
+  ])('secret aléatoire (%s) : aucun avertissement', (_nom, secret) => {
+    const { messages } = charger(secret)
+    expect(messages.filter((m) => m.includes('AUTH_SECRET'))).toEqual([])
+  })
+})
+
+describe('Lot D — voisins des lots précédents', () => {
+  it('umask 077 posé au démarrage, avant la sauvegarde et les migrations de la base', () => {
+    const source = fs.readFileSync(path.join(import.meta.dirname, 'main.ts'), 'utf8')
+    const umask = source.indexOf('process.umask(0o077)')
+    expect(umask).toBeGreaterThan(0)
+    expect(umask).toBeLessThan(source.indexOf('sauvegarderBase('))
+    expect(umask).toBeLessThan(source.indexOf('appliquerMigrations('))
+  })
+
+  it('la purge quotidienne supprime aussi les vérifications better-auth expirées', async () => {
+    const dans = (ms: number) => new Date(Date.now() + ms)
+    await db.verification.create({ data: { id: 'v-vieille', identifier: 'etat-oauth', value: 'x', expiresAt: dans(-1000) } })
+    await db.verification.create({ data: { id: 'v-active', identifier: 'etat-oauth', value: 'y', expiresAt: dans(600_000) } })
+    await purgerSessionsExpirees(db)
+    expect((await db.verification.findMany()).map((v) => v.id)).toEqual(['v-active'])
+  })
+
+  it('fichiers précompressés .zst jamais servis tels quels', async () => {
+    const dossier = fs.mkdtempSync(path.join(os.tmpdir(), 'fwt-zst-'))
+    try {
+      fs.writeFileSync(path.join(dossier, 'index.html.zst'), 'gabarit-zst')
+      fs.writeFileSync(path.join(dossier, 'app.js.zst'), 'script-zst')
+      const app = creerApp({ db, env: envTest(), secrets: SECRETS_TEST, auth: authSimulee(db), sources: sourcesTest(), dossierStatique: dossier, dev: false })
+      for (const chemin of ['/index.html.zst', '/app.js.zst', '/APP.JS.ZST']) {
+        const texte = await (await app.request(chemin)).text()
+        expect(texte, chemin).not.toMatch(/-zst$/)
+      }
+    } finally {
+      fs.rmSync(dossier, { recursive: true, force: true })
+    }
+  })
+
+  it('secret Discord indéchiffrable : averti une fois par démarrage, pas à chaque rechargement', async () => {
+    await ecrireReglage(db, CLES.discordClientId, idDiscord(70))
+    await ecrireReglage(db, CLES.discordClientSecret, chiffrer('a'.repeat(32), 'autre-secret-'.padEnd(48, 'z'), USAGE_SECRET_DISCORD))
+    const espion = vi.spyOn(log, 'warn').mockImplementation(() => {})
+    try {
+      const auth = creerGestionnaireAuth(db, envTest(), SECRETS_TEST)
+      expect(await auth.etatSecretDiscord()).toBe('indechiffrable')
+      auth.invalider()
+      expect(await auth.etatSecretDiscord()).toBe('indechiffrable')
+      auth.invalider()
+      expect(await auth.identifiants()).toBeNull()
+      expect(espion.mock.calls.filter((a) => String(a[0]).includes('secret Discord'))).toHaveLength(1)
+    } finally {
+      espion.mockRestore()
+    }
   })
 })

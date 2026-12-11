@@ -63,10 +63,12 @@ const INTERVALLE_PURGE_SESSIONS_MS = 24 * 60 * 60 * 1000
 
 /**
  * Supprime les sessions expirées (adresse IP et navigateur qu'elles gardent
- * compris). Renvoie le nombre de sessions supprimées.
+ * compris), et les vérifications better-auth expirées (états OAuth jamais
+ * terminés). Renvoie le nombre de sessions supprimées.
  */
 export async function purgerSessionsExpirees(db: Db, maintenant = new Date()): Promise<number> {
   const { count } = await db.session.deleteMany({ where: { expiresAt: { lte: maintenant } } })
+  await db.verification.deleteMany({ where: { expiresAt: { lte: maintenant } } })
   return count
 }
 
@@ -293,6 +295,8 @@ export type EtatSecretDiscord = 'env' | 'ok' | 'absent' | 'indechiffrable'
 
 export function creerGestionnaireAuth(db: Db, env: Env, secrets: Secrets) {
   const instances = new Map<string, InstanceAuth>()
+  // Un seul avertissement par démarrage, quel que soit le nombre de rechargements.
+  let indechiffrableSignale = false
   let chargement: Promise<{ identifiants: IdentifiantsDiscord | null; etat: EtatSecretDiscord }> | null = null
 
   async function chargerIdentifiants(): Promise<{ identifiants: IdentifiantsDiscord | null; etat: EtatSecretDiscord }> {
@@ -308,9 +312,12 @@ export function creerGestionnaireAuth(db: Db, env: Env, secrets: Secrets) {
       const clientSecret = dechiffrer(secretChiffre, secrets.authSecret, USAGE_SECRET_DISCORD)
       return { identifiants: { clientId, clientSecret, source: 'setup' }, etat: 'ok' }
     } catch {
-      log.warn(
-        'Le secret Discord enregistré ne peut pas être déchiffré (AUTH_SECRET a changé, ou secrets.json a été perdu) : connexion Discord impossible. Ressaisissez-le dans /setup avec le code de secours affiché au démarrage du serveur, ou fournissez DISCORD_CLIENT_ID et DISCORD_CLIENT_SECRET par l\'environnement.',
-      )
+      if (!indechiffrableSignale) {
+        indechiffrableSignale = true
+        log.warn(
+          'Le secret Discord enregistré ne peut pas être déchiffré (AUTH_SECRET a changé, ou secrets.json a été perdu) : connexion Discord impossible. Ressaisissez-le dans /setup avec le code de secours affiché au démarrage du serveur, ou fournissez DISCORD_CLIENT_ID et DISCORD_CLIENT_SECRET par l\'environnement.',
+        )
+      }
       return { identifiants: null, etat: 'indechiffrable' }
     }
   }

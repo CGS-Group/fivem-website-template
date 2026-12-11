@@ -9,6 +9,24 @@ services:
   site:
     image: ghcr.io/cgs-group/fivem-website-template:latest
     restart: unless-stopped
+    # Hardening (proved by the CI docker job with the same options): no
+    # privilege gain, read-only root filesystem (only /data and /tmp are
+    # writable), and every capability dropped except the five the entrypoint
+    # needs, as root, to give /data to the node user and then drop root
+    # (docker/entrypoint.sh). The server itself runs as node, with none.
+    security_opt:
+      - no-new-privileges:true
+    read_only: true
+    tmpfs:
+      - /tmp
+    cap_drop:
+      - ALL
+    cap_add:
+      - CHOWN
+      - DAC_OVERRIDE
+      - FOWNER
+      - SETUID
+      - SETGID
     # Published on this machine only (127.0.0.1): enough to try the site
     # locally, never reachable in clear text from the internet. For a public
     # server, use docker-compose.caddy.yml or install.sh (automatic HTTPS).

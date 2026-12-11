@@ -21,9 +21,9 @@ railway.json
 # Données locales hors du dossier par défaut (DATA_DIR personnalisé) : jamais
 # dans le contexte de build, donc jamais dans une image.
 **/secrets.json
-*.db
-*.db-wal
-*.db-shm
+**/*.db*
+**/data
+**/.env
 **/backups
 **/uploads
 .gitleaks-report*

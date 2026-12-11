@@ -85,6 +85,25 @@ function verifierPermissions(fichier: string, avertir: (m: string) => void): voi
 }
 
 /**
+ * Vrai si un secret fourni par l'environnement est trivial : peu de caractères
+ * distincts, motif court répété, ou suite de caractères (abcd…, 1234…). Les
+ * valeurs aléatoires usuelles (openssl rand -base64 32 ou -hex 32) ne le sont
+ * jamais. Sert seulement à avertir (cf. SEC-6) : le démarrage n'est pas refusé.
+ */
+export function secretTrivial(secret: string): boolean {
+  const n = secret.length
+  if (new Set(secret).size < 10) return true
+  for (let p = 1; p <= Math.min(16, Math.floor(n / 2)); p++) {
+    let repete = true
+    for (let i = p; i < n && repete; i++) repete = secret[i] === secret[i - p]
+    if (repete) return true
+  }
+  let suites = 0
+  for (let i = 1; i < n; i++) if (Math.abs(secret.charCodeAt(i) - secret.charCodeAt(i - 1)) === 1) suites++
+  return suites > (n - 1) / 2
+}
+
+/**
  * Charge les secrets internes, en générant ce qui manque. L'environnement
  * prime : un AUTH_SECRET fourni n'est jamais écrit sur disque.
  */
@@ -106,6 +125,12 @@ export function chargerSecrets(
   }
   let authSecretGenere = false
   if (envAuthSecret) {
+    // Secret devinable : avertissement à chaque démarrage, jamais le secret lui-même.
+    if (secretTrivial(envAuthSecret)) {
+      avertir(
+        'ATTENTION : AUTH_SECRET (environnement) semble trivial (peu de caractères distincts, motif répété ou suite) : un secret devinable permet de forger des sessions et de déchiffrer le secret Discord enregistré. Remplacez-le par une valeur aléatoire, par exemple la sortie de « openssl rand -base64 32 » (toutes les sessions seront fermées et le secret Discord sera à ressaisir dans /setup : cf. SECURITY.md).',
+      )
+    }
     // Rien n'est supprimé : un ancien secret resté dans le fichier est
     // seulement signalé (il redeviendrait actif si la variable disparaissait).
     if (contenu.authSecret && contenu.authSecret !== envAuthSecret) {

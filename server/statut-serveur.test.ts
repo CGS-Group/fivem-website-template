@@ -41,9 +41,8 @@ describe('statut du serveur FiveM', () => {
 
   it.each([
     ['vide', ''],
-    ['trop court', 'abc'],
-    ['trop long', 'abcdefghijk'],
-    ['majuscules', 'ABC123'],
+    ['trop court', 'ab'],
+    ['trop long', 'abcdefghijk1234567'],
     ['chemin', '../x'],
     ['hôte', 'evil.com'],
     ['requête', 'abc?x=1'],

@@ -42,6 +42,11 @@ export async function demarrer(opts: OptionsDemarrage): Promise<Server> {
     throw err
   }
 
+  // Fichiers créés par le serveur privés (600, dossiers 700) : base recréée
+  // par une migration, fichiers -wal et -shm, sauvegardes, images envoyées.
+  // Posé avant les secrets, la sauvegarde et les migrations.
+  if (process.platform !== 'win32') process.umask(0o077)
+
   const secrets = chargerSecrets(env.dataDir, env.AUTH_SECRET, (m) => log.warn(m))
   if (secrets.authSecretSource === 'fichier') log.info(`Secrets internes : ${secrets.fichier}`)
 

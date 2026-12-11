@@ -4,6 +4,9 @@
 import { createCipheriv, createDecipheriv, createHmac, hkdfSync, randomBytes, timingSafeEqual } from 'node:crypto'
 
 const SEL = 'fivem-website-template'
+/** AES-256-GCM : IV de 12 octets, étiquette d'authentification de 16 octets. */
+const LONGUEUR_IV = 12
+const LONGUEUR_TAG = 16
 
 function deriverCle(authSecret: string, usage: string): Buffer {
   return Buffer.from(hkdfSync('sha256', authSecret, SEL, usage, 32))
@@ -11,8 +14,8 @@ function deriverCle(authSecret: string, usage: string): Buffer {
 
 /** Chiffre (AES-256-GCM) : « v1.<iv>.<tag>.<chiffré> » en base64url. */
 export function chiffrer(clair: string, authSecret: string, usage: string): string {
-  const iv = randomBytes(12)
-  const cipher = createCipheriv('aes-256-gcm', deriverCle(authSecret, usage), iv)
+  const iv = randomBytes(LONGUEUR_IV)
+  const cipher = createCipheriv('aes-256-gcm', deriverCle(authSecret, usage), iv, { authTagLength: LONGUEUR_TAG })
   cipher.setAAD(Buffer.from(usage))
   const chiffre = Buffer.concat([cipher.update(clair, 'utf8'), cipher.final()])
   return ['v1', iv.toString('base64url'), cipher.getAuthTag().toString('base64url'), chiffre.toString('base64url')].join('.')
@@ -22,9 +25,14 @@ export function chiffrer(clair: string, authSecret: string, usage: string): stri
 export function dechiffrer(jeton: string, authSecret: string, usage: string): string {
   const [version, iv, tag, chiffre] = jeton.split('.')
   if (version !== 'v1' || !iv || !tag || chiffre === undefined) throw new Error('valeur chiffrée illisible')
-  const decipher = createDecipheriv('aes-256-gcm', deriverCle(authSecret, usage), Buffer.from(iv, 'base64url'))
+  const ivOctets = Buffer.from(iv, 'base64url')
+  const tagOctets = Buffer.from(tag, 'base64url')
+  // Longueurs exactes (cf. SEC-4) : une étiquette tronquée affaiblirait le
+  // contrôle d'intégrité.
+  if (ivOctets.length !== LONGUEUR_IV || tagOctets.length !== LONGUEUR_TAG) throw new Error('valeur chiffrée illisible')
+  const decipher = createDecipheriv('aes-256-gcm', deriverCle(authSecret, usage), ivOctets, { authTagLength: LONGUEUR_TAG })
   decipher.setAAD(Buffer.from(usage))
-  decipher.setAuthTag(Buffer.from(tag, 'base64url'))
+  decipher.setAuthTag(tagOctets)
   return Buffer.concat([decipher.update(Buffer.from(chiffre, 'base64url')), decipher.final()]).toString('utf8')
 }
 

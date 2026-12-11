@@ -90,10 +90,33 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - name: Secret scan (gitleaks)
+          # Whole history: the commits of the pull request (or of the push)
+          # are scanned too, not only the resulting files.
+          fetch-depth: 0
+      - name: Secret scan of the files (gitleaks)
         run: |
           docker run --rm -v "$PWD:/repo" -w /repo ghcr.io/gitleaks/gitleaks:v8.30.1@sha256:c00b6bd0aeb3071cbcb79009cb16a60dd9e0a7c60e2be9ab65d25e6bc8abbb7f \
             dir . --config .gitleaks.toml --redact --no-banner
+      # A secret added then removed in a later commit no longer shows in the
+      # files, but stays in the history. Pull request: commits base..head;
+      # push to main: the pushed commits (whole history if "before" is
+      # unknown). SHAs come through env, never inlined in the script.
+      - name: Secret scan of the new commits (gitleaks)
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          if [[ "$BASE_SHA" =~ ^[0-9a-f]{40}$ ]] && [ "$BASE_SHA" != 0000000000000000000000000000000000000000 ] \
+            && git cat-file -e "$BASE_SHA^{commit}" 2>/dev/null; then
+            range="$BASE_SHA..$HEAD_SHA"
+          else
+            range="$HEAD_SHA"
+          fi
+          [[ "$HEAD_SHA" =~ ^[0-9a-f]{40}$ ]]
+          echo "Commits scanned: $range ($(git rev-list --count "$range"))"
+          # Same user as the checkout: git inside the container accepts the repository.
+          docker run --rm --user "$(id -u):$(id -g)" -v "$PWD:/repo" -w /repo ghcr.io/gitleaks/gitleaks:v8.30.1@sha256:c00b6bd0aeb3071cbcb79009cb16a60dd9e0a7c60e2be9ab65d25e6bc8abbb7f \
+            git . --log-opts="$range" --config .gitleaks.toml --redact --no-banner
 
   npm-audit:
     if: ${{ (!github.event.repository.private || contains(github.event.pull_request.labels.*.name, 'ci')) && (github.event.action != 'labeled' || github.event.label.name == 'ci') }}
@@ -107,6 +130,10 @@ jobs:
         with:
           node-version: 24
       - name: Known vulnerabilities (high and above)
+        run: npm audit --audit-level=high
+      # The end-to-end test tools have their own lockfile.
+      - name: Known vulnerabilities of tools/e2e (high and above)
+        working-directory: tools/e2e
         run: npm audit --audit-level=high
 
   # Docker image built natively on amd64 and arm64 (not pushed), then started
@@ -180,8 +207,120 @@ jobs:
           docker run -d --name fwt-host -p 3001:3000 -v "$RUNNER_TEMP/host-data:/data" fwt:ci
           for _ in $(seq 1 45); do curl -fsS http://127.0.0.1:3001/api/health && break; sleep 2; done
           curl -fsS -o /dev/null http://127.0.0.1:3001/
+      # DEP-10: the hardening written in docker-compose.yml,
+      # docker-compose.caddy.yml and install.sh, with the same options
+      # (server/deploiement.test.ts checks they match HARDENING). The
+      # entrypoint starts as root to give /data to the node user, then drops
+      # root: CHOWN (chown), DAC_OVERRIDE (walk a /data that belongs to node,
+      # mode 700), FOWNER (chmod of that /data), SETUID and SETGID (setpriv).
+      # DAC_OVERRIDE rather than DAC_READ_SEARCH: it is in Docker's default
+      # set, DAC_READ_SEARCH is not.
+      - name: Hardened start (compose options)
+        env:
+          HARDENING: --security-opt no-new-privileges:true --read-only --tmpfs /tmp --cap-drop ALL --cap-add CHOWN --cap-add DAC_OVERRIDE --cap-add FOWNER --cap-add SETUID --cap-add SETGID
+        run: |
+          healthy() {
+            for _ in $(seq 1 45); do
+              [ "$(docker inspect --format '{{.State.Health.Status}}' "$1")" = healthy ] && return 0
+              sleep 2
+            done
+            docker logs "$1" || true
+            return 1
+          }
+          # Server process: node (uid 1000), no capability, no privilege gain;
+          # every file of /data belongs to node.
+          checks() {
+            docker exec "$1" grep -Eq '^Uid:[[:space:]]+1000[[:space:]]' /proc/1/status
+            docker exec "$1" grep -Eqx 'CapEff:[[:space:]]+0+' /proc/1/status
+            docker exec "$1" grep -Eqx 'NoNewPrivs:[[:space:]]+1' /proc/1/status
+            test -z "$(docker exec "$1" find /data ! -user node)"
+          }
+          # Files created by the server are private (umask 077).
+          private_files() {
+            test -z "$(docker exec "$1" find /data -type f -perm /077)"
+          }
+          # 1. Fresh named volume.
+          docker run -d --name fwt-hard -p 3002:3000 $HARDENING -v fwt-hard:/data fwt:ci
+          healthy fwt-hard
+          curl -fsS -o /dev/null http://127.0.0.1:3002/
+          curl -fsS -o /dev/null http://127.0.0.1:3002/setup
+          docker logs fwt-hard 2>&1 | grep "Code d'installation" > /dev/null
+          checks fwt-hard
+          private_files fwt-hard
+          # 2. Restart: /data now belongs to node (mode 700) and holds the base.
+          docker restart fwt-hard
+          healthy fwt-hard
+          checks fwt-hard
+          private_files fwt-hard
+          # 3. Same volume with files added by root (restore made as root).
+          docker stop fwt-hard
+          docker run --rm -v fwt-hard:/data --entrypoint sh fwt:ci -c \
+            'mkdir -p /data/uploads && touch /data/uploads/a.webp /data/root-file && chown -R 0:0 /data/uploads /data/root-file'
+          docker start fwt-hard
+          healthy fwt-hard
+          checks fwt-hard
+          # 4. Host folder already filled, everything owned by root.
+          sudo mkdir -p "$RUNNER_TEMP/root-data"
+          docker stop fwt-hard
+          docker run --rm -v fwt-hard:/src:ro -v "$RUNNER_TEMP/root-data:/data" --entrypoint sh fwt:ci -c \
+            'cp -a /src/. /data/ && chown -R 0:0 /data && chmod 700 /data'
+          test "$(sudo stat -c %u "$RUNNER_TEMP/root-data/app.db")" = 0
+          docker run -d --name fwt-hard-root -p 3003:3000 $HARDENING -v "$RUNNER_TEMP/root-data:/data" fwt:ci
+          healthy fwt-hard-root
+          curl -fsS -o /dev/null http://127.0.0.1:3003/
+          checks fwt-hard-root
+          test -z "$(sudo find "$RUNNER_TEMP/root-data" ! -uid 1000)"
+          # 5. No network at all: nothing is downloaded at startup (the
+          # Prisma migration engine comes with the image, DEP-12).
+          docker run -d --name fwt-offline --network none $HARDENING -v fwt-offline:/data fwt:ci
+          healthy fwt-offline
+          checks fwt-offline
+          private_files fwt-offline
+          docker rm -f fwt-hard fwt-hard-root fwt-offline
+      # Each of the five capabilities is needed: without one of them the
+      # entrypoint fails on a /data that belongs to node (mode 700) and holds
+      # a file owned by root.
+      - name: Hardening keeps only the needed capabilities
+        run: |
+          CAPS="CHOWN DAC_OVERRIDE FOWNER SETUID SETGID"
+          prepare() {
+            docker run --rm -v fwt-min:/data --entrypoint sh fwt:ci -c \
+              'chown node:node /data && chmod 700 /data && touch /data/root-file && chown 0:0 /data/root-file'
+          }
+          run_with() {
+            args=""
+            for cap in $1; do args="$args --cap-add $cap"; done
+            docker run --rm --security-opt no-new-privileges:true --read-only --tmpfs /tmp --cap-drop ALL $args -v fwt-min:/data fwt:ci true
+          }
+          prepare
+          run_with "$CAPS"
+          for missing in $CAPS; do
+            prepare
+            if run_with "$(echo "$CAPS" | tr ' ' '\n' | grep -vx "$missing" | tr '\n' ' ')"; then
+              echo "::error::the entrypoint works without $missing: drop it from the hardening"
+              exit 1
+            fi
+            echo "without $missing: entrypoint fails, as expected"
+          done
+      # The compose files themselves: syntax, and docker-compose.yml started
+      # as written (local image instead of the published one).
+      - name: Compose files
+        run: |
+          docker rm -f fwt fwt-host
+          DOMAIN=example.com docker compose -f docker-compose.caddy.yml config -q
+          mkdir -p "$RUNNER_TEMP/install" && touch "$RUNNER_TEMP/install/.env"
+          sed -n "/<<'YAML'$/,/^YAML$/p" install.sh | sed '1d;$d' > "$RUNNER_TEMP/install/docker-compose.yml"
+          DOMAIN=example.com docker compose --project-directory "$RUNNER_TEMP/install" -f "$RUNNER_TEMP/install/docker-compose.yml" config -q
+          printf 'services:\n  site:\n    image: fwt:ci\n    pull_policy: never\n' > "$RUNNER_TEMP/local-image.yml"
+          docker compose -p fwt-compose -f docker-compose.yml -f "$RUNNER_TEMP/local-image.yml" up -d --wait --wait-timeout 120
+          curl -fsS -o /dev/null http://127.0.0.1:3000/
+          docker compose -p fwt-compose -f docker-compose.yml -f "$RUNNER_TEMP/local-image.yml" logs site | grep "Code d'installation" > /dev/null
+          docker compose -p fwt-compose -f docker-compose.yml -f "$RUNNER_TEMP/local-image.yml" down -v
       - name: Container logs
         if: always()
         run: |
           docker logs fwt || true
           docker logs fwt-host || true
+          docker logs fwt-hard || true
+          docker logs fwt-hard-root || true
+          docker logs fwt-offline || true

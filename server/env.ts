@@ -3,6 +3,7 @@
 // compte comme absente.
 import path from 'node:path'
 import { z } from 'zod'
+import { MOTIF_CODE_FIVEM } from '../src/content/fivem.ts'
 
 /** Identifiant Discord (snowflake) : 17 à 20 chiffres. */
 const snowflake = z.string().regex(/^\d{17,20}$/, 'identifiant Discord attendu (17 à 20 chiffres)')
@@ -63,7 +64,9 @@ const schema = z
     UPLOAD_MAX_MB: z.coerce.number().min(1, 'au moins 1 Mo').max(50, '50 Mo au plus').default(8),
     FIVEM_SERVER_CODE: z
       .string()
-      .regex(/^[a-z0-9]{3,16}$/i, 'code cfx.re attendu (3 à 16 lettres ou chiffres, la fin de cfx.re/join/…)')
+      .trim()
+      .toLowerCase()
+      .regex(MOTIF_CODE_FIVEM, 'code cfx.re attendu (3 à 16 lettres ou chiffres, la fin de cfx.re/join/…)')
       .optional(),
   })
 
