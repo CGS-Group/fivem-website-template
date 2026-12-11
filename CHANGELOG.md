@@ -2,6 +2,19 @@
 
 All notable changes to this project are documented here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Security
+
+- Roles: a role removed from `ADMIN_DISCORD_IDS` or on the Discord server no longer stays active. Roles are recomputed at every server start (without any automatic source, the effective role is the one given in the admin panel); sessions now have an absolute lifetime (7 days, 24 hours when the role comes from the Discord server roles) and are never extended; sessions are closed whenever an account's role goes down (admin panel, login or startup). An owner's demotion now takes effect even for a role coming from the Discord server roles (the saved roles are cleared and read again at the next login); an account listed in `ADMIN_DISCORD_IDS` cannot be demoted from the admin panel and the error says to remove it from the variable.
+- Site address: only the owner can save it, and only as the origin of the request (the address the admin panel is opened from). To move to another domain, set `SITE_URL`.
+- Recovery mode: after an `AUTH_SECRET` change or the loss of `secrets.json`, the Discord application secret can no longer be decrypted. The server now prints a recovery code in its logs and reopens only the "Discord application" step of `/setup` (no owner claim, no address); it closes as soon as the secret can be decrypted again.
+- Rules: `/reglement/<category>` and `/reglement/<category>/<page>` answer 404 when the published category or page does not exist, so made-up addresses no longer evict real pages from the page cache.
+- Content links: one shared rule for writing and rendering the rules and legal pages. A relative link can no longer contain `\`, spaces or control characters, nor start with `//`. Invalid links already saved are rendered as plain text (a legal page no longer fails to render).
+- An ADMIN can no longer give a manual role that would make an account's effective role ADMIN.
+- `GET /api/auth/get-session` is no longer exposed (unused, it returned the session token to page scripts).
+- Simulated test login: the return address is limited to paths of the site.
+
 ## [1.0.2] - 2026-12-06
 
 ### Changed
