@@ -8,12 +8,11 @@
 // strict, les redirections sont refusées et la réponse est réduite aux trois
 // champs affichés.
 
+import { normaliserCodeFivem } from '../src/content/fivem.ts'
 import { lireTexteBorne } from './lecture-bornee.ts'
 
 /** Seul hôte interrogé. */
 export const HOTE_FIVEM = 'servers-frontend.fivem.net'
-/** Code cfx.re accepté (la fin de cfx.re/join/…). */
-const RE_CODE_FIVEM = /^[a-z0-9]{4,10}$/
 const DELAI_FIVEM_MS = 3_000
 export const DUREE_CACHE_STATUT_MS = 60_000
 /** Taille maximale lue (la réponse liste aussi les joueurs connectés). */
@@ -84,8 +83,11 @@ export function creerStatutServeur(options: OptionsStatut = {}) {
     }
   }
 
-  return async function statutServeur(code: string | null | undefined): Promise<StatutServeur> {
-    if (!code || !RE_CODE_FIVEM.test(code)) return STATUT_INDISPONIBLE
+  return async function statutServeur(brut: string | null | undefined): Promise<StatutServeur> {
+    // Motif partagé avec les réglages (cf. src/content/fivem.ts) ; un code
+    // enregistré en majuscules avant la mise en minuscules reste interrogé.
+    const code = normaliserCodeFivem(brut)
+    if (!code) return STATUT_INDISPONIBLE
     const entree = cache.get(code)
     if (entree && entree.expire > maintenant()) return entree.statut
     let requete = enCours.get(code)

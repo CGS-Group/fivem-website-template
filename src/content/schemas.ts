@@ -8,6 +8,7 @@
 import { z } from 'zod'
 import { NOMS_ICONES } from './icones'
 import { RESEAUX } from './reseaux'
+import { MOTIF_CODE_FIVEM } from './fivem'
 
 // ─── Métadonnées des champs (formulaires de l'administration) ────────────────
 
@@ -180,7 +181,7 @@ export const ReglagesSchema = objet('Réglages du site', {
     url: lien('Site de l\'hébergeur'),
     domaine: texte('Domaine affiché', { max: 200 }),
   }),
-  fivem: avecMeta(z.string().regex(/^[a-z0-9]{3,16}$/i, 'code cfx.re attendu (3 à 16 lettres ou chiffres)'), {
+  fivem: avecMeta(z.string().trim().toLowerCase().regex(MOTIF_CODE_FIVEM, 'code cfx.re attendu (3 à 16 lettres ou chiffres)'), {
     type: 'texte',
     label: 'Code du serveur FiveM',
     aide: 'La fin de cfx.re/join/xxxxxx (boutons « Jouer » et statut). La variable FIVEM_SERVER_CODE prime.',

@@ -57,8 +57,8 @@ export interface DependancesApp {
 }
 
 const TAILLE_MAX_CORPS = 1024 * 1024
-/** Fichiers du build jamais servis tels quels : cachés, ou variantes .br/.gz. */
-const FICHIER_NON_SERVI = /(?:^|\/)\.|\.(?:br|gz)$/i
+/** Fichiers du build jamais servis tels quels : cachés, ou variantes précompressées (.br, .gz, .zst). */
+const FICHIER_NON_SERVI = /(?:^|\/)\.|\.(?:br|gz|zst)$/i
 
 /** Adresse ajoutée par le proxy le plus proche (dernière valeur de X-Forwarded-For). */
 function ipDuProxy(entete: string | undefined): string | undefined {
