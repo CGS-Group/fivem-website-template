@@ -38,7 +38,7 @@ export interface IdentifiantsDiscord {
 export function routeAuthAutorisee(methode: string, chemin: string): boolean {
   const route = chemin.slice(BASE_AUTH.length)
   if (methode === 'POST') return route === '/sign-in/social' || route === '/sign-out'
-  if (methode === 'GET') return route === '/callback/discord' || route === '/get-session' || route === '/error' || route === '/ok'
+  if (methode === 'GET') return route === '/callback/discord' || route === '/error' || route === '/ok'
   return false
 }
 

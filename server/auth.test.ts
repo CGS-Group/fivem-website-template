@@ -16,11 +16,11 @@ beforeEach(async () => {
 afterEach(async () => fermer())
 
 describe('routes better-auth exposées', () => {
-  it('n\'ouvre que la connexion Discord, la déconnexion et la session', () => {
+  it('n\'ouvre que la connexion Discord et la déconnexion', () => {
     expect(routeAuthAutorisee('POST', '/api/auth/sign-in/social')).toBe(true)
     expect(routeAuthAutorisee('POST', '/api/auth/sign-out')).toBe(true)
     expect(routeAuthAutorisee('GET', '/api/auth/callback/discord')).toBe(true)
-    expect(routeAuthAutorisee('GET', '/api/auth/get-session')).toBe(true)
+    expect(routeAuthAutorisee('GET', '/api/auth/get-session')).toBe(false)
     expect(routeAuthAutorisee('POST', '/api/auth/sign-up/email')).toBe(false)
     expect(routeAuthAutorisee('POST', '/api/auth/update-user')).toBe(false)
     expect(routeAuthAutorisee('GET', '/api/auth/list-accounts')).toBe(false)
