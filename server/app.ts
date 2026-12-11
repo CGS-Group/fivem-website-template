@@ -71,6 +71,21 @@ function ipDuProxy(entete: string | undefined): string | undefined {
   )
 }
 
+/**
+ * Forme canonique d'un chemin de page : minuscules, barres doublées réunies,
+ * sans barre finale (sauf « / »), « \\ » encodée. Commence toujours par une
+ * seule « / ».
+ */
+export function cheminCanonique(chemin: string): string {
+  const c = `/${chemin}`.toLowerCase().replace(/\\/g, '%5c').replace(/\/{2,}/g, '/')
+  return c.length > 1 && c.endsWith('/') ? c.slice(0, -1) : c
+}
+
+/** Encode pour un en-tête Location les caractères hors ASCII imprimable (« % » gardé tel quel). */
+function encoderChemin(chemin: string): string {
+  return Array.from(chemin, (ch) => (/^[\x21-\x7e]$/.test(ch) ? ch : encodeURIComponent(ch))).join('')
+}
+
 /** Message affiché après un retour d'erreur de Discord ou de better-auth. */
 function messageErreur(c: Context): string | null {
   return c.req.query('erreur') || c.req.query('error') ? 'La connexion avec Discord a échoué. Réessayez.' : null
@@ -307,6 +322,22 @@ export function creerApp(d: DependancesApp): Hono<AppEnv> {
   }
 
   // ─── Pages ─────────────────────────────────────────────────────────────────
+  // Adresse canonique : minuscules, sans barre finale ni barres doublées. Le
+  // routeur du site ignore la casse et les barres finales : sans cette
+  // redirection, « /CGU/ » ou « /cgu// » seraient rendues sous une autre clé
+  // et rempliraient le cache des pages (cf. server/securite.test.ts, FIC-1).
+  // Redirection 301 relative, sans rendu ; la cible commence toujours par une
+  // seule « / » (jamais vers un autre hôte).
+  app.use('*', async (c, next) => {
+    if (c.req.method !== 'GET' && c.req.method !== 'HEAD') return next()
+    // Chemin décodé (celui du rendu et de la clé de cache) : « /cg%55 » compte comme « /cgU ».
+    const chemin = c.req.path
+    if (/^\/(?:api|uploads)(?:\/|$)/i.test(chemin)) return next()
+    const canonique = cheminCanonique(chemin)
+    if (canonique === chemin) return next()
+    c.header('Cache-Control', 'public, max-age=3600')
+    return c.redirect(encoderChemin(canonique) + new URL(c.req.url).search, 301)
+  })
   // Empreinte (ETag) des pages : une page inchangée est revalidée par un 304
   // sans corps. Enregistré ici, ce middleware ne concerne que les pages.
   app.use('*', etag())

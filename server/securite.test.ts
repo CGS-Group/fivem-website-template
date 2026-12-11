@@ -22,7 +22,7 @@ import {
   sourcesTest,
 } from './test/outils.ts'
 import { CLES, ecrireReglage, lireReglageTexte } from './settings.ts'
-import { purgerCacheSsr, type SourcesRendu } from './ssr.ts'
+import { purgerCacheSsr, tailleCacheSsr, type SourcesRendu } from './ssr.ts'
 import { lienValide, ReglagesSchema } from '../src/content/schemas.ts'
 import { DEFAULTS } from '../src/content/defaults.ts'
 import { creerStatutServeur } from './statut-serveur.ts'
@@ -617,10 +617,13 @@ describe('FIC-1 — règlement : une adresse inventée répond 404 sans remplir 
     async (url) => {
       await reglement()
       const compteur = new Map<string, number>()
-      const res = await appTest(db, envTest(), sourcesComptees(compteur)).request(url)
+      const app = appTest(db, envTest(), sourcesComptees(compteur))
+      let res = await app.request(url)
+      // Échappement invalide : une redirection vers sa forme canonique (minuscules), puis la 404.
+      if (res.status === 301) res = await app.request(res.headers.get('location')!)
       expect(res.status).toBe(404)
       expect(await res.text()).toContain('<main>/404</main>')
-      expect(compteur.get(url)).toBeUndefined()
+      expect([...compteur.keys()]).toEqual(['/404'])
     },
   )
 
@@ -987,5 +990,73 @@ describe('Relecture — lecture des rôles Discord à la connexion (panne ≠ pa
     } finally {
       globalThis.fetch = original
     }
+  })
+})
+
+describe('Relecture FIC-1 — adresses non canoniques (casse, barres) : redirection 301, sans rendu ni cache', () => {
+  const sources = (compteur: Map<string, number>): SourcesRendu => ({
+    ...sourcesTest(),
+    rendu: async () => async (url) => {
+      compteur.set(url, (compteur.get(url) ?? 0) + 1)
+      return { html: `<title>${url}</title><main>${url}</main>`, status: url === '/404' ? 404 : 200 }
+    },
+  })
+
+  it('600 variantes de casse et de barres ne font pas grossir le cache des pages', async () => {
+    const compteur = new Map<string, number>()
+    const app = appTest(db, envTest(), sources(compteur))
+    await app.request('/mentions-legales')
+    const taille = tailleCacheSsr()
+    const base = 'mentions-legales'
+    for (let i = 0; i < 600; i++) {
+      const casse = [...base].map((ch, j) => ((i >> (j % 10)) & 1 ? ch.toUpperCase() : ch)).join('')
+      const variante = i % 3 === 0 ? `/${casse}/` : i % 3 === 1 ? `/${casse}//` : `//${casse}`
+      const res = await app.request(`http://localhost${variante}`)
+      if (variante !== '/mentions-legales') expect(res.status, variante).toBe(301)
+    }
+    expect(tailleCacheSsr()).toBe(taille)
+    expect([...compteur.values()].reduce((a, b) => a + b, 0)).toBe(1)
+  })
+
+  it('/CGU/?a=1 redirige vers /cgu?a=1 ; /REGLEMENT/x/y vers /reglement/x/y', async () => {
+    const app = appTest(db)
+    const r1 = await app.request('/CGU/?a=1')
+    expect(r1.status).toBe(301)
+    expect(r1.headers.get('location')).toBe('/cgu?a=1')
+    const r2 = await app.request('/REGLEMENT/x/y')
+    expect(r2.headers.get('location')).toBe('/reglement/x/y')
+  })
+
+  it.each(['//evil.example/', '//evil.example', '///evil.example/', '/\\evil.example/', '/%5Cevil.example/'])('%s : jamais de redirection vers un autre site', async (chemin) => {
+    const res = await appTest(db).request(`http://localhost${chemin}`)
+    const cible = res.headers.get('location')
+    if (cible) {
+      expect(cible).toMatch(/^\/(?![/\\])/)
+      expect(new URL(cible, 'http://localhost').host).toBe('localhost')
+    }
+  })
+
+  it('adresses canoniques, API et médias : pas de redirection', async () => {
+    const app = appTest(db)
+    expect((await app.request('/')).status).toBe(200)
+    expect((await app.request('/cgu')).status).toBe(200)
+    expect((await app.request('/api/health')).status).toBe(200)
+    expect((await app.request('/API/HEALTH')).status).not.toBe(301)
+    expect((await app.request('/uploads/ABC.webp')).status).toBe(404)
+  })
+})
+
+describe('Relecture FIC-1 — lettres encodées', () => {
+  it('/cg%55 (« /cgU ») redirige vers /cgu, sans rendu', async () => {
+    const res = await appTest(db).request('/cg%55')
+    expect(res.status).toBe(301)
+    expect(res.headers.get('location')).toBe('/cgu')
+  })
+
+  it('caractères non ASCII : redirection encodée, sans boucle', async () => {
+    const app = appTest(db)
+    const res = await app.request('/R%C3%A8gles')
+    expect(res.headers.get('location')).toBe('/r%C3%A8gles')
+    expect((await app.request('/r%C3%A8gles')).status).not.toBe(301)
   })
 })
