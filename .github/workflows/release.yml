@@ -207,7 +207,8 @@ jobs:
         env:
           DIGEST: ${{ needs.publier.outputs.digest }}
         run: |
-          printf '%s' "$DIGEST" | grep -Eqx 'sha256:[0-9a-f]{64}' || { echo "::error::invalid or missing index digest"; exit 1; }
+          # Whole value (a multi-line value is refused, unlike with grep -x).
+          [[ "$DIGEST" =~ ^sha256:[0-9a-f]{64}$ ]] || { echo "::error::invalid or missing index digest"; exit 1; }
           echo "Signing $IMAGE@$DIGEST"
       # push-to-registry reads the registry credentials of docker login.
       - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0

@@ -38,7 +38,7 @@ done
 sources=()
 for f in "$DIGESTS_DIR"/*; do
   nom="$(basename "$f")"
-  printf '%s' "$nom" | grep -Eqx '[0-9a-f]{64}' || erreur "fichier d'empreinte inattendu"
+  [[ "$nom" =~ ^[0-9a-f]{64}$ ]] || erreur "fichier d'empreinte inattendu"
   sources+=("$IMAGE@sha256:$nom")
 done
 IFS=, read -ra plateformes <<< "$EXPECTED_PLATFORMS"
@@ -71,7 +71,7 @@ docker buildx imagetools create "${tags[@]}" "${annotations[@]}" "${sources[@]}"
 
 manifest="$(docker buildx imagetools inspect "$IMAGE:$VERSION" --format '{{json .Manifest}}')"
 digest="$(jq -r .digest <<< "$manifest")"
-printf '%s' "$digest" | grep -Eqx 'sha256:[0-9a-f]{64}' || erreur "empreinte d'index invalide"
+[[ "$digest" =~ ^sha256:[0-9a-f]{64}$ ]] || erreur "empreinte d'index invalide"
 [ "$digest" = "$attendue" ] || erreur "l'index publié ($digest) n'est pas celui calculé ($attendue)"
 publiees="$(jq -r '[.manifests[] | .platform // empty | select(.os != "unknown") | "\(.os)/\(.architecture)"] | sort | join(",")' <<< "$manifest")"
 [ "$publiees" = "$EXPECTED_PLATFORMS" ] || erreur "plateformes inattendues : $publiees"
