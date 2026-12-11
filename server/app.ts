@@ -19,7 +19,7 @@ import { entreesSitemap, robotsTxt, sitemapXml } from './seo.ts'
 import { creerAdresseSite } from './adresse-site.ts'
 import { routesReglementPublic } from './routes/reglement-public.ts'
 import { routesReglementAdmin } from './routes/reglement-admin.ts'
-import { purgerCachesReglement } from './regulations/cache.ts'
+import { lireSommaire, purgerCachesReglement } from './regulations/cache.ts'
 import { ActivityQuerySchema } from './regulations/schemas.ts'
 import { log } from './log.ts'
 import fs from 'node:fs/promises'
@@ -379,8 +379,29 @@ export function creerApp(d: DependancesApp): Hono<AppEnv> {
   app.get('/admin', pageAdmin)
   app.get('/admin/*', pageAdmin)
 
+  /**
+   * Faux si l'adresse est une page du règlement (/reglement/<catégorie> ou
+   * /reglement/<catégorie>/<page>) qui n'existe pas parmi les pages publiées
+   * (sommaire en cache) : elle reçoit alors la page 404, rangée dans le petit
+   * cache d'erreurs, et une rafale d'adresses inventées ne chasse plus les
+   * vraies pages du cache (cf. server/securite.test.ts, FIC-1).
+   */
+  async function reglementPublie(chemin: string): Promise<boolean> {
+    const m = /^\/reglement\/(.+)$/i.exec(chemin)
+    if (!m) return true
+    const segments = m[1]!.split('/')
+    if (segments.at(-1) === '') segments.pop()
+    if (segments.length === 0 || segments.length > 2 || segments.some((s) => !s)) return false
+    const [categorie, pageReglement] = segments
+    const sommaire = await lireSommaire(db)
+    return sommaire.some((e) => e.categorySlug === categorie && (pageReglement === undefined || e.slug === pageReglement))
+  }
+
   // Toutes les autres adresses : pages publiques (404 rendue par le site).
-  app.get('*', (c) => page(c, c.req.path, { cache: true }))
+  app.get('*', async (c) => {
+    if (!(await reglementPublie(c.req.path))) return introuvable(c)
+    return page(c, c.req.path, { cache: true })
+  })
 
   return app
 }

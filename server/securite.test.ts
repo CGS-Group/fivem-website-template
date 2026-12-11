@@ -577,3 +577,57 @@ describe('AUTH-5 — connexion simulée : pas de redirection vers un autre site'
     expect(res.headers.get('location')).toBe('/admin')
   })
 })
+
+describe('FIC-1 — règlement : une adresse inventée répond 404 sans remplir le cache des pages', () => {
+  function sourcesComptees(compteur: Map<string, number>): SourcesRendu {
+    return {
+      ...sourcesTest(),
+      rendu: async () => async (url) => {
+        compteur.set(url, (compteur.get(url) ?? 0) + 1)
+        return { html: `<title>${url}</title><main>${url}</main>`, status: url === '/404' ? 404 : 200 }
+      },
+    }
+  }
+
+  async function reglement() {
+    const cat = await db.regulationCategory.create({ data: { slug: 'general', title: 'Général' } })
+    await db.regulationPage.create({ data: { categoryId: cat.id, slug: 'regles', title: 'Règles', content: { type: 'doc', content: [] }, published: true } })
+    await db.regulationPage.create({ data: { categoryId: cat.id, slug: 'brouillon', title: 'Brouillon', content: { type: 'doc', content: [] } } })
+    const vide = await db.regulationCategory.create({ data: { slug: 'vide', title: 'Vide' } })
+    await db.regulationPage.create({ data: { categoryId: vide.id, slug: 'cachee', title: 'Cachée', content: { type: 'doc', content: [] } } })
+  }
+
+  it('catégorie et page publiées : rendu inchangé (200)', async () => {
+    await reglement()
+    const compteur = new Map<string, number>()
+    const app = appTest(db, envTest(), sourcesComptees(compteur))
+    for (const url of ['/reglement', '/reglement/general', '/reglement/general/regles']) {
+      const res = await app.request(url)
+      expect(res.status, url).toBe(200)
+      expect(await res.text()).toContain(`<main>${url}</main>`)
+    }
+  })
+
+  it.each(['/reglement/nexiste', '/reglement/nexiste/pas', '/reglement/general/inconnue', '/reglement/general/brouillon', '/reglement/vide', '/reglement/vide/cachee', '/reglement/%E0%A4%A', '/reglement/general/%ZZ'])(
+    '%s : page 404',
+    async (url) => {
+      await reglement()
+      const compteur = new Map<string, number>()
+      const res = await appTest(db, envTest(), sourcesComptees(compteur)).request(url)
+      expect(res.status).toBe(404)
+      expect(await res.text()).toContain('<main>/404</main>')
+      expect(compteur.get(url)).toBeUndefined()
+    },
+  )
+
+  it('500 adresses inventées : la page d’accueil reste en cache, la 404 est rendue une fois', async () => {
+    await reglement()
+    const compteur = new Map<string, number>()
+    const app = appTest(db, envTest(), sourcesComptees(compteur))
+    await app.request('/')
+    for (let i = 0; i < 500; i++) await app.request(`/reglement/x/p${i}`)
+    await app.request('/')
+    expect(compteur.get('/')).toBe(1)
+    expect(compteur.get('/404')).toBe(1)
+  })
+})
