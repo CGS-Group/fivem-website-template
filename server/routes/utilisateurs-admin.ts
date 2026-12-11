@@ -30,6 +30,9 @@ import {
 const ParamId = z.object({ id: z.string().min(1).max(64) })
 const CorpsRole = z.object({ role: z.enum(ROLES.filter((r) => r !== 'USER') as ['OWNER', 'ADMIN', 'EDITOR']).nullable() })
 
+const AVERTISSEMENT_ROLES_DISCORD =
+  "Effet immédiat sur les sessions. Le rôle reviendra à sa prochaine connexion s'il a toujours le rôle sur le serveur Discord : pour un retrait durable, retirez le rôle sur Discord."
+
 const INCLURE_COMPTE = {
   accounts: { where: { providerId: 'discord' }, select: { accountId: true, discordRoles: true } },
 } as const
@@ -130,7 +133,8 @@ export function routesUtilisateursAdmin(db: Db, env: Env) {
       details: { de: avant, vers: resultat, manuel: nouveau, ...(rolesDiscordEffaces ? { rolesDiscordEffaces: true } : {}) },
     })
     const [apres] = await charger({ id })
-    return c.json(vue(apres))
+    // Rétrogradation non durable : les rôles du serveur Discord sont relus à la prochaine connexion.
+    return c.json(rolesDiscordEffaces ? { ...vue(apres), avertissement: AVERTISSEMENT_ROLES_DISCORD } : vue(apres))
   })
 
   return app

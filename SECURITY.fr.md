@@ -122,8 +122,11 @@ puis reconstruction de sa propre image).
   compter dans les 24 h.
 - Pour retirer un rôle tout de suite, le propriétaire rétrograde le compte
   dans **Administration › Utilisateurs** : les rôles du serveur Discord
-  mémorisés à sa dernière connexion sont oubliés (relus à la prochaine) et
-  ses sessions sont fermées. Un compte listé dans `ADMIN_DISCORD_IDS` ne se
+  mémorisés à sa dernière connexion sont oubliés et ses sessions sont
+  fermées. L'effet est immédiat sur les sessions, mais pas durable : les
+  rôles sont relus à la prochaine connexion, et le rôle revient si le membre
+  l'a toujours sur Discord. Pour un retrait durable, retirez le rôle sur
+  Discord. Un compte listé dans `ADMIN_DISCORD_IDS` ne se
   rétrograde pas là : retirez-le de la variable et redémarrez le serveur.
 
 ## Mesures en place

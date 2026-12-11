@@ -783,7 +783,11 @@ describe('AUTH-1 — un rôle retiré ne reste pas actif', () => {
     await db.session.create({ data: { id: 's2', token: 't2', userId: 'u2', expiresAt: new Date(Date.now() + JOUR) } })
     const res = await appTest(db, env).request('/api/admin/utilisateurs/u2/role', { method: 'PATCH', headers: entetes('u1'), body: JSON.stringify({ role: null }) })
     expect(res.status).toBe(200)
-    expect((await res.json()).role).toBe('USER')
+    const corps = await res.json()
+    expect(corps.role).toBe('USER')
+    // Non durable : le rôle reviendra à la prochaine connexion s'il est toujours donné sur Discord.
+    expect(corps.avertissement).toMatch(/prochaine connexion/)
+    expect(corps.avertissement).toMatch(/retirez le rôle sur Discord/)
     expect((await db.account.findUniqueOrThrow({ where: { id: 'a2' } })).discordRoles).toBeNull()
     expect(await db.session.count({ where: { userId: 'u2' } })).toBe(0)
   })
