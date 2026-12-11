@@ -84,6 +84,13 @@ export function routesMediasAdmin(db: Db, o: OptionsMedias) {
       try {
         traite = await traiterImage(new Uint8Array(await fichier.arrayBuffer()), o.dossier, o.tailleMax)
       } catch (err) {
+        if (err instanceof ErreurMedia && err.code === 'busy') {
+          // Un seul traitement d'image à la fois (cf. medias.ts) : file pleine.
+          // Rien n'a été fait : l'envoi ne compte pas dans le plafond du compte.
+          o.limiteur.rendre(`envoi:${u.id}`)
+          c.header('Retry-After', '5')
+          return c.json({ error: err.message, code: err.code }, 503)
+        }
         if (err instanceof ErreurMedia) {
           throw new HttpError(err.code === 'too_large' ? 413 : err.code === 'invalid_image' ? 422 : 415, err.message, err.code)
         }

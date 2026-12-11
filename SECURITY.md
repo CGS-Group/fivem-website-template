@@ -58,11 +58,17 @@ This is a self-hosted template: each operator applies updates (`docker compose p
 - Sessions have an absolute lifetime and are never extended: 7 days, or 24 hours when the role comes from the Discord server roles (read only at login). A role removed on Discord therefore stops working within 24 hours.
 - To take a role away at once, the OWNER demotes the account in **Admin › Users**: the Discord server roles saved at its last login are forgotten and its sessions are closed. This takes effect immediately on the sessions, but it is not permanent: the roles are read again at the next login, so the role comes back if the member still has it on Discord. For a permanent removal, remove the role on Discord. An account listed in `ADMIN_DISCORD_IDS` cannot be demoted there: remove it from the variable and restart the server.
 
+### Data kept
+
+- At each Discord login, the site stores: the account's Discord ID, display name and avatar address, a technical non-routable address (`<Discord ID>@discord.invalid`), the date of the last login, its role, the Discord access and refresh tokens (encrypted), and, if a Discord server is configured, the IDs of its roles on that server. Each session also keeps the browser's user agent and the IP address (the IPv4 address, or the /64 prefix of an IPv6 address). Nothing else is collected (no email, no password).
+- Expired sessions are deleted at startup, then once a day. Writes in the admin panel are recorded in the activity log with their author.
+- To delete an account, the OWNER uses **Admin › Users › Delete** (neither their own account nor another OWNER). The account, its sessions and its Discord link are deleted; content it edited stays, without an author; the activity log keeps a trace of the deletion, without the account's name, and the name is removed from the entries about it. The automatic backups in `backups/` (the last 5) still hold it until they are rotated out, and so do your own off-server backups. The account is created again if the person logs in again, and gets its role back if it is still listed in `ADMIN_DISCORD_IDS` or still has a configured Discord server role: to remove the access, remove the ID from the variable or the role on Discord.
+
 ## Measures in place
 
 - Pages and API: strict CSP (`script-src 'self'`, no inline script), pages never framed except the admin preview, `nosniff`, `Referrer-Policy`, `Permissions-Policy`, `Cross-Origin-Opener-Policy`.
 - Writes: origin checked (`Origin` header required), role checked in every route, rate limits (login, setup, writes, uploads, search), JSON body limited to 1 MB.
 - Content: strict schemas; rules and legal page documents sanitized on write (`http(s)`, `mailto` and relative links only, YouTube videos only) and checked again on display.
-- Images: real type checked (signature), SVG refused, re-encoded to WebP (metadata stripped), size and pixel count capped, random names.
+- Images: real type checked (signature), SVG refused, re-encoded to WebP (metadata stripped), size (`UPLOAD_MAX_MB`) and pixel count (25 megapixels) capped, one image processed at a time, random names.
 - Outgoing requests (FiveM status, Discord members): fixed hosts, validated codes, redirects refused, bounded timeout and response size, 60 s cache. Visitors' browsers never contact FiveM or Discord.
 - Docker image: published only from a version tag on `main`, after the CI passed on that commit and a maintainer approved the release; each architecture built on its own native runner, with build tools and actions pinned by digest; signed build provenance attached to the image (check it with `gh attestation verify`, see the README).

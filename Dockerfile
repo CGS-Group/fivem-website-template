@@ -3,7 +3,7 @@
 # Image unique du site : rendu serveur, API, administration et base SQLite,
 # dans un seul processus Node, sur un seul port.
 #
-#   docker run -p 3000:3000 -v fwt-data:/data ghcr.io/cgs-group/fivem-website-template:latest
+#   docker run -p 127.0.0.1:3000:3000 -v fwt-data:/data ghcr.io/cgs-group/fivem-website-template:latest
 #
 # Aucune variable n'est obligatoire : ouvrir http://localhost:3000/setup et
 # suivre l'assistant (le code d'installation s'affiche dans les journaux).
@@ -32,7 +32,9 @@ RUN apt-get update \
     && rm -rf /var/lib/apt/lists/*
 
 # Le postinstall lance « prisma generate » : schéma et configuration d'abord.
-COPY package.json package-lock.json prisma.config.ts ./
+# .npmrc : seuls les scripts d'installation relus dans « allowScripts »
+# s'exécutent, tout autre fait échouer l'installation (strict-allow-scripts).
+COPY package.json package-lock.json .npmrc prisma.config.ts ./
 COPY prisma ./prisma
 RUN npm ci --no-audit --no-fund
 
@@ -44,13 +46,17 @@ FROM node:24-bookworm-slim@sha256:f3690d9da7fcdea20facb2f14f08cbd0f6e442164d8b4b
 WORKDIR /app
 
 # Aucun outil de compilation : better-sqlite3 (13+) embarque ses binaires
-# précompilés (prebuilds/linux-x64, linux-arm64) et son script de compilation
-# est bloqué par « allowScripts » dans package.json.
+# précompilés (prebuilds/linux-x64, linux-arm64). Il ne déclare pas de script
+# d'installation, mais son binding.gyp ferait lancer « node-gyp rebuild » par
+# npm : l'entrée « "better-sqlite3": false » d'« allowScripts » (package.json)
+# l'empêche. Avec .npmrc (strict-allow-scripts), un paquet à script
+# d'installation absent d'« allowScripts » fait échouer « npm ci » au lieu de
+# s'exécuter.
 RUN apt-get update \
     && apt-get install -y --no-install-recommends openssl \
     && rm -rf /var/lib/apt/lists/*
 
-COPY package.json package-lock.json prisma.config.ts ./
+COPY package.json package-lock.json .npmrc prisma.config.ts ./
 COPY prisma ./prisma
 # Puis on retire ce qui ne sert qu'au développement mais que npm installe
 # quand même (dépendances facultatives d'autres paquets : outils de build et

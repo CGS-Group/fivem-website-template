@@ -49,6 +49,7 @@ export function envTest(vars: Record<string, string> = {}): Env {
 export const SECRETS_TEST: Secrets = {
   authSecret: 'secret-de-test-'.padEnd(48, 'x'),
   authSecretSource: 'env',
+  authSecretGenere: false,
   setupCode: 'ABCD-EFGH',
   fichier: '/dev/null',
 }

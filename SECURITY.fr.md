@@ -131,6 +131,33 @@ puis reconstruction de sa propre image).
   Discord. Un compte listé dans `ADMIN_DISCORD_IDS` ne se
   rétrograde pas là : retirez-le de la variable et redémarrez le serveur.
 
+### Données conservées
+
+- À chaque connexion Discord, le site enregistre : l'identifiant Discord du
+  compte, son nom affiché et l'adresse de son avatar, une adresse technique
+  non routable (`<identifiant Discord>@discord.invalid`), la date de la
+  dernière connexion, son rôle, les jetons d'accès et de renouvellement
+  Discord (chiffrés) et, si un serveur Discord est configuré, les
+  identifiants de ses rôles sur ce serveur. Chaque session garde aussi le
+  navigateur utilisé (user agent) et l'adresse IP (l'adresse IPv4, ou le
+  préfixe /64 d'une adresse IPv6). Rien d'autre n'est collecté (ni e-mail,
+  ni mot de passe).
+- Les sessions expirées sont supprimées au démarrage, puis une fois par
+  jour. Les écritures dans l'administration sont inscrites au journal
+  d'activité avec leur auteur.
+- Pour supprimer un compte, le propriétaire utilise **Administration ›
+  Utilisateurs › Supprimer** (ni son propre compte, ni un autre
+  propriétaire). Le compte, ses sessions et sa liaison Discord sont
+  effacés ; les contenus qu'il a modifiés restent, sans auteur ; le journal
+  d'activité garde la trace de la suppression, sans le nom du compte, et ce
+  nom est retiré des entrées qui le concernaient. Les sauvegardes
+  automatiques de `backups/` (les 5 dernières) le contiennent encore jusqu'à
+  leur remplacement, tout comme vos propres sauvegardes hors du serveur. Le
+  compte est recréé si la personne se reconnecte, et retrouve son rôle s'il
+  est encore listé dans `ADMIN_DISCORD_IDS` ou a encore un rôle du serveur
+  Discord configuré : pour retirer l'accès, retirez l'identifiant de la
+  variable ou le rôle sur Discord.
+
 ## Mesures en place
 
 - Pages et API : CSP stricte (`script-src 'self'`, aucun script en ligne),
@@ -143,8 +170,8 @@ puis reconstruction de sa propre image).
   assainis à l'écriture (liens `http(s)`/`mailto`/relatifs seulement, vidéos
   YouTube seulement), revérifiés à l'affichage.
 - Images : type réel vérifié (signature), SVG refusé, ré-encodage WebP
-  (métadonnées retirées), taille et nombre de pixels plafonnés, noms
-  aléatoires.
+  (métadonnées retirées), taille (`UPLOAD_MAX_MB`) et nombre de pixels
+  (25 mégapixels) plafonnés, une image traitée à la fois, noms aléatoires.
 - Appels sortants (statut FiveM, membres Discord) : hôtes fixes, codes
   validés, redirections refusées, délai et taille de réponse bornés, cache de
   60 s. Le navigateur des visiteurs ne contacte ni FiveM ni Discord.

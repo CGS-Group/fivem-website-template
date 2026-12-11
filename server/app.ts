@@ -9,7 +9,7 @@ import type { Db } from './db.ts'
 import type { Env } from './env.ts'
 import { genererCodeInstallation, type Secrets } from './secrets.ts'
 import { HttpError, exigerRole, memeOrigine, validerOuEchouer, type AppEnv, type UtilisateurSession } from './http.ts'
-import { LimiteurDebit } from './rate-limit.ts'
+import { cleAdresseIp, LimiteurDebit } from './rate-limit.ts'
 import { resoudreSiteUrl } from './site-url.ts'
 import { enTetesSecurite } from './security-headers.ts'
 import { BASE_AUTH, ENTETE_IP_CLIENT, routeAuthAutorisee, type GestionnaireAuth } from './auth.ts'
@@ -142,7 +142,9 @@ export function creerApp(d: DependancesApp): Hono<AppEnv> {
         /* hors serveur Node (tests) */
       }
     }
-    c.set('clientIp', ip || 'inconnue')
+    // Clé normalisée (préfixe /64 en IPv6, IPv4 d'une adresse IPv4-mappée) :
+    // limites de débit et adresse transmise à better-auth (cf. rate-limit.ts).
+    c.set('clientIp', ip ? cleAdresseIp(ip) : 'inconnue')
     let session: Promise<UtilisateurSession | null> | undefined
     const resoudre = async () =>
       (sessionTest ? await sessionTest.session(c) : null) ?? auth.session(c.var.siteUrl, c.req.raw.headers)

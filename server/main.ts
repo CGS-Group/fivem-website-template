@@ -8,10 +8,10 @@ import { getRequestListener } from '@hono/node-server'
 import { EnvError, loadEnv } from './env.ts'
 import { chargerSecrets, genererCodeInstallation } from './secrets.ts'
 import { ouvrirBase } from './db.ts'
-import { appliquerMigrations, cheminBase, sauvegarderBase } from './migrate.ts'
-import { creerGestionnaireAuth, recalculerRoles } from './auth.ts'
+import { appliquerMigrations, cheminBase, resserrerDroits, sauvegarderBase } from './migrate.ts'
+import { creerGestionnaireAuth, planifierPurgeSessions, recalculerRoles } from './auth.ts'
 import { creerApp } from './app.ts'
-import { etatSecours, installationTerminee, modeSetup } from './setup.ts'
+import { avertirSecretNeuf, etatSecours, installationTerminee, modeSetup } from './setup.ts'
 import { CLES, lireReglageTexte } from './settings.ts'
 import type { SourcesRendu } from './ssr.ts'
 import { log } from './log.ts'
@@ -53,10 +53,16 @@ export async function demarrer(opts: OptionsDemarrage): Promise<Server> {
   appliquerMigrations(opts.racine, databaseUrl)
 
   const db = await ouvrirBase(databaseUrl)
+  // Base ouverte (fichiers -wal et -shm créés) : droits ramenés à 700 / 600 (cf. SEC-3).
+  resserrerDroits(env.dataDir, fichierBase, (m) => log.warn(m))
+  // Secret neuf alors que la base contient déjà une installation (cf. SEC-2).
+  await avertirSecretNeuf(db, secrets, (m) => log.warn(m))
   // Rôles recalculés avec la configuration courante (ID retiré de
   // ADMIN_DISCORD_IDS…) : un rôle qui baisse ferme les sessions du compte.
   const rolesModifies = await recalculerRoles(db, env)
   if (rolesModifies > 0) log.info(`Rôles recalculés au démarrage : ${rolesModifies} compte(s) modifié(s)`)
+  // Sessions expirées supprimées maintenant, puis chaque jour (cf. SEC-5).
+  const purgeSessions = planifierPurgeSessions(db)
   const auth = creerGestionnaireAuth(db, env, secrets)
 
   const serveur = createServer()
@@ -111,6 +117,7 @@ export async function demarrer(opts: OptionsDemarrage): Promise<Server> {
 
   const arreter = (signal: string) => {
     log.info(`${signal} reçu, arrêt du serveur`)
+    clearInterval(purgeSessions)
     serveur.close(() => {
       void db.$disconnect().finally(() => process.exit(0))
     })

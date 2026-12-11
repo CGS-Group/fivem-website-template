@@ -52,6 +52,7 @@ const ROUTES: [string, string, 'EDITOR' | 'ADMIN' | 'OWNER'][] = [
   ['DELETE', '/api/admin/medias/x', 'EDITOR'],
   ['GET', '/api/admin/utilisateurs', 'ADMIN'],
   ['PATCH', '/api/admin/utilisateurs/x/role', 'ADMIN'],
+  ['DELETE', '/api/admin/utilisateurs/x', 'OWNER'],
   ['GET', '/api/admin/adresse', 'ADMIN'],
   ['PUT', '/api/admin/adresse', 'OWNER'],
 ]

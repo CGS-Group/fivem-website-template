@@ -1,4 +1,7 @@
 # Weekly dependency updates, grouped to keep the number of pull requests low.
+# Cooldown: a new version is proposed only once it has been published for 7
+# days (14 for a major npm version), so a compromised release has time to be
+# spotted and pulled first. Security updates are not delayed by it.
 version: 2
 updates:
   - package-ecosystem: npm
@@ -7,6 +10,9 @@ updates:
       - /tools/e2e
     schedule:
       interval: weekly
+    cooldown:
+      default-days: 7
+      semver-major-days: 14
     open-pull-requests-limit: 5
     ignore:
       # @types/node follows the Node.js version of the Docker image (24): a
@@ -30,6 +36,9 @@ updates:
       - /.github/buildkit
     schedule:
       interval: weekly
+    # Docker tags: no major/minor distinction for the cooldown.
+    cooldown:
+      default-days: 7
     ignore:
       # Stay on the Node.js LTS line (24); move to the next LTS by hand.
       - dependency-name: node
@@ -46,6 +55,9 @@ updates:
       - /.github/actions/build-image
     schedule:
       interval: weekly
+    # GitHub Actions: no major/minor distinction for the cooldown.
+    cooldown:
+      default-days: 7
     groups:
       github-actions:
         patterns: ['*']

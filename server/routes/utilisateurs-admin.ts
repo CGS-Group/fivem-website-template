@@ -8,6 +8,8 @@
 // ADMIN_DISCORD_IDS ne se rétrograde qu'en le retirant de la variable. Pour un
 // autre acteur, une rétrogradation que ces rôles empêcheraient est refusée
 // (409). Quand le rôle baisse, les sessions du compte sont fermées.
+//
+// Suppression d'un compte : propriétaire seul (cf. la route DELETE ci-dessous).
 import { Hono } from 'hono'
 import { z } from 'zod'
 import type { Db } from '../db.ts'
@@ -135,6 +137,32 @@ export function routesUtilisateursAdmin(db: Db, env: Env) {
     const [apres] = await charger({ id })
     // Rétrogradation non durable : les rôles du serveur Discord sont relus à la prochaine connexion.
     return c.json(rolesDiscordEffaces ? { ...vue(apres), avertissement: AVERTISSEMENT_ROLES_DISCORD } : vue(apres))
+  })
+
+  // Suppression d'un compte : propriétaire seul, ni soi-même ni un autre
+  // propriétaire. Sessions et comptes Discord liés partent en cascade ; les
+  // contenus gardent leur historique sans auteur (SET NULL). Le journal garde
+  // la trace de la suppression sans le nom du compte, et le nom est retiré des
+  // entrées qui le concernaient. Le compte est recréé s'il se reconnecte.
+  app.delete('/:id', exigerRole('OWNER'), async (c) => {
+    const acteur = await utilisateur(c)
+    const { id } = validerOuEchouer(ParamId, c.req.param())
+    await db.$transaction(async (tx) => {
+      const auteur = await tx.user.findUnique({ where: { id: acteur.id }, select: { role: true } })
+      if (normaliserRole(auteur?.role) !== 'OWNER') throw new HttpError(403, 'Réservé au propriétaire', 'forbidden')
+      if (id === acteur.id) throw new HttpError(409, 'Vous ne pouvez pas supprimer votre propre compte.', 'own_account')
+      const cible = await tx.user.findUnique({ where: { id }, select: { role: true } })
+      if (!cible) throw nonTrouve('Compte introuvable')
+      if (normaliserRole(cible.role) === 'OWNER') {
+        throw new HttpError(409, "Un compte propriétaire ne peut pas être supprimé : retirez-lui d'abord ce rôle.", 'owner_account')
+      }
+      await tx.user.delete({ where: { id } })
+      await tx.activityLog.updateMany({ where: { entityType: 'USER', entityId: id }, data: { entityName: null } })
+      await tx.activityLog.create({
+        data: { action: 'DELETED', entityType: 'USER', entityId: id, userId: acteur.id, details: { role: normaliserRole(cible.role) } },
+      })
+    })
+    return c.json({ ok: true })
   })
 
   return app

@@ -58,6 +58,33 @@ export function configRoles(env: Env): ConfigRoles {
 export const DUREE_SESSION_S = 60 * 60 * 24 * 7
 /** Durée de vie d'une session dont le rôle vient des rôles du serveur Discord. */
 export const DUREE_SESSION_ROLE_DISCORD_S = 60 * 60 * 24
+/** Intervalle de la purge des sessions expirées. */
+const INTERVALLE_PURGE_SESSIONS_MS = 24 * 60 * 60 * 1000
+
+/**
+ * Supprime les sessions expirées (adresse IP et navigateur qu'elles gardent
+ * compris). Renvoie le nombre de sessions supprimées.
+ */
+export async function purgerSessionsExpirees(db: Db, maintenant = new Date()): Promise<number> {
+  const { count } = await db.session.deleteMany({ where: { expiresAt: { lte: maintenant } } })
+  return count
+}
+
+/**
+ * Purge des sessions expirées tout de suite, puis une fois par jour. La
+ * minuterie ne retient pas le processus ; une erreur est journalisée.
+ */
+export function planifierPurgeSessions(db: Db): NodeJS.Timeout {
+  const purger = () =>
+    purgerSessionsExpirees(db).then(
+      (n) => {
+        if (n > 0) log.info(`Sessions expirées supprimées : ${n}`)
+      },
+      (err) => log.error('Purge des sessions expirées impossible', err),
+    )
+  void purger()
+  return setInterval(() => void purger(), INTERVALLE_PURGE_SESSIONS_MS).unref()
+}
 
 const COMPTE_DISCORD = { accounts: { where: { providerId: 'discord' }, select: { accountId: true, discordRoles: true } } } as const
 

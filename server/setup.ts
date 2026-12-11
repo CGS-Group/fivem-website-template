@@ -64,6 +64,29 @@ export async function installationTerminee(db: Db): Promise<boolean> {
 }
 
 /**
+ * Au démarrage : AUTH_SECRET vient d'être généré alors que la base contient
+ * déjà une installation (propriétaire désigné ou secret Discord chiffré). Le
+ * plus souvent secrets.json a été perdu ou la variable AUTH_SECRET retirée :
+ * avertissement fort, avec la marche à suivre (mode secours).
+ */
+export async function avertirSecretNeuf(
+  db: Db,
+  secrets: Pick<Secrets, 'authSecretGenere' | 'fichier'>,
+  avertir: (m: string) => void,
+): Promise<void> {
+  if (!secrets.authSecretGenere) return
+  const installation = await db.setting.count({ where: { key: { in: [CLES.setupOwner, CLES.discordClientSecret] } } })
+  if (installation === 0) return
+  avertir('')
+  avertir('ATTENTION : un nouveau secret de session (AUTH_SECRET) vient d\'être généré, alors que la base contient déjà une installation.')
+  avertir(`  secrets.json a été perdu ou remplacé, ou la variable AUTH_SECRET n'est plus fournie (${secrets.fichier}).`)
+  avertir('  Toutes les sessions sont fermées et le secret Discord enregistré ne peut plus être déchiffré.')
+  avertir('  Si possible, restaurez l\'ancien secrets.json ou redéfinissez l\'ancien AUTH_SECRET, puis redémarrez.')
+  avertir('  Sinon, utilisez le mode secours : ressaisissez l\'application Discord dans /setup avec le code de secours (cf. SECURITY.md).')
+  avertir('')
+}
+
+/**
  * Mode secours : installation terminée, identifiants Discord absents de
  * l'environnement, et secret Discord enregistré indéchiffrable (« ouvert »),
  * ou ressaisi sans connexion réussie depuis (« en attente »). null sinon.

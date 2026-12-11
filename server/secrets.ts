@@ -12,6 +12,11 @@ const fichierSchema = z.object({
   version: z.literal(1),
   authSecret: z.string().min(32).optional(),
   setupCode: z.string().regex(/^[A-Z0-9]{4}-[A-Z0-9]{4}$/).optional(),
+  /**
+   * Vrai dès qu'AUTH_SECRET a été fourni par l'environnement (le secret
+   * lui-même n'est jamais écrit) : un retour au secret du fichier est signalé.
+   */
+  envAuthSecretVu: z.literal(true).optional(),
 })
 type FichierSecrets = z.infer<typeof fichierSchema>
 
@@ -19,6 +24,8 @@ export interface Secrets {
   authSecret: string
   /** D'où vient AUTH_SECRET : variable d'environnement ou fichier généré. */
   authSecretSource: 'env' | 'fichier'
+  /** Vrai si AUTH_SECRET vient d'être généré (aucun secret ni dans l'environnement ni dans le fichier). */
+  authSecretGenere: boolean
   /** Code à saisir dans l'assistant /setup (affiché dans les journaux au démarrage). */
   setupCode: string
   fichier: string
@@ -97,9 +104,34 @@ export function chargerSecrets(
     contenu.setupCode = genererCodeInstallation()
     modifie = true
   }
-  if (!envAuthSecret && !contenu.authSecret) {
-    contenu.authSecret = genererAuthSecret()
-    modifie = true
+  let authSecretGenere = false
+  if (envAuthSecret) {
+    // Rien n'est supprimé : un ancien secret resté dans le fichier est
+    // seulement signalé (il redeviendrait actif si la variable disparaissait).
+    if (contenu.authSecret && contenu.authSecret !== envAuthSecret) {
+      avertir(
+        `${fichier} contient encore un ancien authSecret, différent d'AUTH_SECRET (environnement) : il redeviendrait actif si la variable disparaissait. S'il a pu fuiter, retirez la ligne « authSecret » de ${fichier} (le serveur ne le fait pas lui-même).`,
+      )
+    }
+    if (!contenu.envAuthSecretVu) {
+      contenu.envAuthSecretVu = true
+      modifie = true
+    }
+  } else {
+    if (contenu.envAuthSecretVu) {
+      avertir(
+        contenu.authSecret
+          ? `AUTH_SECRET n'est plus fourni par l'environnement : retour au secret enregistré dans ${fichier}, différent de celui utilisé jusqu'ici. Toutes les sessions sont fermées et le secret Discord enregistré peut devenir indéchiffrable (mode secours, cf. SECURITY.md). Si ce n'est pas voulu, redéfinissez AUTH_SECRET.`
+          : `AUTH_SECRET n'est plus fourni par l'environnement : un nouveau secret est généré dans ${fichier}. Toutes les sessions sont fermées et le secret Discord enregistré devient indéchiffrable (mode secours, cf. SECURITY.md). Si ce n'est pas voulu, redéfinissez AUTH_SECRET.`,
+      )
+      delete contenu.envAuthSecretVu
+      modifie = true
+    }
+    if (!contenu.authSecret) {
+      contenu.authSecret = genererAuthSecret()
+      authSecretGenere = true
+      modifie = true
+    }
   }
   if (!existant) {
     // Création exclusive : si un autre processus vient de créer le fichier, on
@@ -117,6 +149,7 @@ export function chargerSecrets(
   return {
     authSecret: envAuthSecret ?? contenu.authSecret!,
     authSecretSource: envAuthSecret ? 'env' : 'fichier',
+    authSecretGenere,
     setupCode: contenu.setupCode!,
     fichier,
   }

@@ -3,6 +3,7 @@
 // seulement), modification et publication du titre du bandeau d'accueil,
 // vérification sur le site public, restauration d'une version, envoi d'une
 // image servie en WebP, adresse du site, page du règlement créée et publiée,
+// suppression d'un compte par le propriétaire,
 // puis visite des autres écrans (bureau et mobile). Échoue à la moindre
 // erreur dans la console du navigateur. Aucune capture d'écran n'est écrite.
 //
@@ -158,8 +159,17 @@ try {
   assert.equal(reglement.status(), 200)
   etape('règlement : catégorie et page créées, page publiée')
 
+  // Suppression d'un compte (propriétaire seul) : un compte EDITOR est créé
+  // par une connexion simulée hors du navigateur, puis supprimé.
+  const editeur = await fetch(`${url}/api/test/connexion?role=EDITOR&retour=/admin`, { redirect: 'manual' })
+  assert.ok(editeur.status < 400)
   await page.goto(`${url}/admin/utilisateurs`)
   await page.getByRole('table').waitFor()
+  await page.getByRole('button', { name: 'Supprimer le compte de Test EDITOR' }).click()
+  await page.getByRole('dialog').getByRole('button', { name: 'Supprimer', exact: true }).click()
+  await page.getByText('Compte de Test EDITOR supprimé.').waitFor()
+  assert.equal(await page.getByText('Test EDITOR', { exact: true }).count(), 0)
+  etape('utilisateurs : compte supprimé par le propriétaire')
 
   await page.goto(`${url}/admin/journal`)
   await page.getByRole('table').waitFor()

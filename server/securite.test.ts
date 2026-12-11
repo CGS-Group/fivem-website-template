@@ -18,6 +18,7 @@ import {
   entetes,
   envTest,
   idDiscord,
+  ORIGINE,
   SECRETS_TEST,
   sourcesTest,
 } from './test/outils.ts'
@@ -30,7 +31,12 @@ import { log } from './log.ts'
 import { donneesStructurees } from './jsonld.ts'
 import type { Contenus } from '../src/content/schemas.ts'
 import zlib from 'node:zlib'
-import { traiterImage } from './medias.ts'
+import { ATTENTES_MAX_IMAGES, FileTraitements, traiterImage } from './medias.ts'
+import { cleAdresseIp, LimiteurDebit } from './rate-limit.ts'
+import { chargerSecrets } from './secrets.ts'
+import { avertirSecretNeuf } from './setup.ts'
+import { resserrerDroits } from './migrate.ts'
+import { planifierPurgeSessions, purgerSessionsExpirees } from './auth.ts'
 
 let db: Db
 let fermer: () => Promise<void>
@@ -540,7 +546,7 @@ describe('S13 — images : bombe de décompression', () => {
     expect(png.length).toBeLessThan(1024 * 1024)
     const dossier = fs.mkdtempSync(path.join(os.tmpdir(), 'fwt-bombe-'))
     try {
-      await expect(traiterImage(png, dossier, 8 * 1024 * 1024)).rejects.toMatchObject({ code: 'invalid_image' })
+      await expect(traiterImage(png, dossier, 8 * 1024 * 1024)).rejects.toMatchObject({ code: 'too_large' })
       expect(fs.readdirSync(dossier)).toEqual([])
     } finally {
       fs.rmSync(dossier, { recursive: true, force: true })
@@ -1058,5 +1064,445 @@ describe('Relecture FIC-1 — lettres encodées', () => {
     const res = await app.request('/R%C3%A8gles')
     expect(res.headers.get('location')).toBe('/r%C3%A8gles')
     expect((await app.request('/r%C3%A8gles')).status).not.toBe(301)
+  })
+})
+
+// ─── Lot C de l'audit de défense du 11/12/2026 (durcissement) ────────────────
+describe('FIC-2 — limites de débit : préfixe /64 en IPv6, table bornée', () => {
+  it('clé normalisée : /64 pour IPv6, IPv4 pour une adresse IPv4-mappée', () => {
+    expect(cleAdresseIp('2001:db8:1:2::5')).toBe('2001:0db8:0001:0002:0000:0000:0000:0000')
+    expect(cleAdresseIp('2001:DB8:1:2:aaaa:bbbb:cccc:dddd')).toBe('2001:0db8:0001:0002:0000:0000:0000:0000')
+    expect(cleAdresseIp('::1')).toBe('0000:0000:0000:0000:0000:0000:0000:0000')
+    expect(cleAdresseIp('fe80::1%eth0')).toBe('fe80:0000:0000:0000:0000:0000:0000:0000')
+    expect(cleAdresseIp('::ffff:203.0.113.7')).toBe('203.0.113.7')
+    expect(cleAdresseIp('::ffff:cb00:7107')).toBe('203.0.113.7')
+    expect(cleAdresseIp('203.0.113.7')).toBe('203.0.113.7')
+    expect(cleAdresseIp('inconnue')).toBe('inconnue')
+  })
+
+  it('12 essais du code depuis 12 adresses du même /64 : les 11e et 12e sont refusés (429)', async () => {
+    const app = appTest(db, envTest())
+    const statuts: number[] = []
+    for (let i = 0; i < 12; i++) {
+      const res = await app.request(
+        '/api/setup/code',
+        { method: 'POST', headers: entetes(), body: JSON.stringify({ code: 'MAUV-AISE' }) },
+        socket(`2001:db8:1:2::${(i + 1).toString(16)}`),
+      )
+      statuts.push(res.status)
+    }
+    expect(statuts.slice(10)).toEqual([429, 429])
+  })
+
+  it('IPv4-mappée et IPv4 partagent le même compteur', async () => {
+    const app = appTest(db, envTest())
+    const statuts: number[] = []
+    for (let i = 0; i < 12; i++) {
+      const res = await app.request(
+        '/api/setup/code',
+        { method: 'POST', headers: entetes(), body: JSON.stringify({ code: 'MAUV-AISE' }) },
+        socket(i % 2 ? '203.0.113.9' : '::ffff:203.0.113.9'),
+      )
+      statuts.push(res.status)
+    }
+    expect(statuts.slice(10)).toEqual([429, 429])
+  })
+
+  it('better-auth reçoit la même adresse normalisée (valide)', async () => {
+    let vue: string | null = null
+    const auth = {
+      ...authSimulee(db),
+      instance: async () => ({
+        handler: async (req: Request) => {
+          vue = req.headers.get('x-fwt-client-ip')
+          return new Response('ok')
+        },
+      }),
+    } as unknown as ReturnType<typeof authSimulee>
+    const app = creerApp({ db, env: envTest(), secrets: SECRETS_TEST, auth, sources: sourcesTest(), dossierStatique: null, dev: false })
+    await app.request('/api/auth/ok', {}, socket('2001:db8:1:2:3:4:5:6'))
+    expect(vue).toBe('2001:0db8:0001:0002:0000:0000:0000:0000')
+  })
+
+  it('la table du limiteur reste bornée (50 000 entrées), la plus ancienne est évincée', () => {
+    const l = new LimiteurDebit()
+    const t = Date.now()
+    for (let i = 0; i < 200_000; i++) l.consommer(`recherche:${i}`, 30, 60, t)
+    const fenetres = (l as unknown as { fenetres: Map<string, unknown> }).fenetres
+    expect(fenetres.size).toBeLessThanOrEqual(50_000)
+    expect(fenetres.has('recherche:0')).toBe(false)
+    expect(fenetres.has('recherche:199999')).toBe(true)
+  })
+})
+
+describe('FIC-3 — médias : coût de décodage borné', () => {
+  /** PNG gris 1 bit, très léger quelle que soit sa taille en pixels. */
+  function pngGris1Bit(largeur: number, hauteur: number): Uint8Array<ArrayBuffer> {
+    const crc32 = (buf: Buffer) => {
+      let crc = 0xffffffff
+      for (const o of buf) {
+        let c = (crc ^ o) & 0xff
+        for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1
+        crc = (crc >>> 8) ^ c
+      }
+      return (crc ^ 0xffffffff) >>> 0
+    }
+    const bloc = (type: string, data: Buffer) => {
+      const l = Buffer.alloc(4)
+      l.writeUInt32BE(data.length)
+      const td = Buffer.concat([Buffer.from(type), data])
+      const c = Buffer.alloc(4)
+      c.writeUInt32BE(crc32(td))
+      return Buffer.concat([l, td, c])
+    }
+    const ihdr = Buffer.alloc(13)
+    ihdr.writeUInt32BE(largeur, 0)
+    ihdr.writeUInt32BE(hauteur, 4)
+    ihdr[8] = 1
+    const ligne = Buffer.alloc(1 + Math.ceil(largeur / 8))
+    const brut = Buffer.concat(Array.from({ length: hauteur }, () => ligne))
+    return new Uint8Array(
+      Buffer.concat([
+        Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]),
+        bloc('IHDR', ihdr),
+        bloc('IDAT', zlib.deflateSync(brut, { level: 9 })),
+        bloc('IEND', Buffer.alloc(0)),
+      ]),
+    )
+  }
+
+  it('une image de 30 Mpx (au-delà de 25 Mpx) est refusée avant décodage, rien d’écrit', async () => {
+    const dossier = fs.mkdtempSync(path.join(os.tmpdir(), 'fwt-fic3-'))
+    try {
+      await expect(traiterImage(pngGris1Bit(6000, 5000), dossier, 8 * 1024 * 1024)).rejects.toMatchObject({
+        code: 'too_large',
+        message: expect.stringMatching(/25 mégapixels au plus/),
+      })
+      expect(fs.readdirSync(dossier)).toEqual([])
+    } finally {
+      fs.rmSync(dossier, { recursive: true, force: true })
+    }
+  })
+
+  it('relecture : route d’envoi, image au-delà de 25 Mpx → 413 too_large avec un message clair', async () => {
+    await creerUtilisateur(db, 1, 'EDITOR')
+    const corps = new FormData()
+    corps.append('fichier', new File([pngGris1Bit(6000, 5000)], 'grande.png', { type: 'image/png' }))
+    const res = await appTest(db).request('/api/admin/medias', { method: 'POST', headers: { origin: ORIGINE, 'x-test-user': 'u1' }, body: corps })
+    expect(res.status).toBe(413)
+    expect(await res.json()).toMatchObject({ code: 'too_large', error: expect.stringMatching(/25 mégapixels au plus/) })
+  })
+
+  it('relecture : un envoi refusé « occupé » (503) ne consomme pas le plafond d’envoi du compte', async () => {
+    await creerUtilisateur(db, 1, 'EDITOR')
+    const app = appTest(db)
+    const png = pngGris1Bit(1200, 800)
+    const envoi = () => {
+      const corps = new FormData()
+      corps.append('fichier', new File([png], 'a.png', { type: 'image/png' }))
+      return app.request('/api/admin/medias', { method: 'POST', headers: { origin: ORIGINE, 'x-test-user': 'u1' }, body: corps })
+    }
+    const reponses = await Promise.all(Array.from({ length: ATTENTES_MAX_IMAGES + 4 }, envoi))
+    const acceptes = reponses.filter((r) => r.status === 201).length
+    expect(reponses.some((r) => r.status === 503)).toBe(true)
+    // Plafond : 30 envois par 10 min. Il reste exactement 30 - acceptés envois permis.
+    const statuts: number[] = []
+    for (let i = 0; i < 30 - acceptes + 1; i++) {
+      const res = await app.request('/api/admin/medias', { method: 'POST', headers: { origin: ORIGINE, 'x-test-user': 'u1', 'content-type': 'text/plain' }, body: 'x' })
+      statuts.push(res.status)
+    }
+    expect(statuts.slice(0, -1).every((st) => st === 415)).toBe(true)
+    expect(statuts.at(-1)).toBe(429)
+  }, 60_000)
+
+  it('sharp : un seul fil de calcul, sans cache', async () => {
+    const sharp = (await import('sharp')).default
+    expect(sharp.concurrency()).toBe(1)
+    expect(sharp.cache().files.max).toBe(0)
+    expect(sharp.cache().items.max).toBe(0)
+  })
+
+  it('un seul traitement à la fois ; au-delà des attentes permises, refus propre (busy)', async () => {
+    const dossier = fs.mkdtempSync(path.join(os.tmpdir(), 'fwt-fic3-file-'))
+    try {
+      const png = pngGris1Bit(1200, 800)
+      const envois = Array.from({ length: ATTENTES_MAX_IMAGES + 2 }, () => traiterImage(png, dossier, 8 * 1024 * 1024))
+      const resultats = await Promise.allSettled(envois)
+      const refus = resultats.filter((r) => r.status === 'rejected')
+      expect(refus).toHaveLength(1)
+      expect((refus[0] as PromiseRejectedResult).reason).toMatchObject({ code: 'busy' })
+      expect(resultats.filter((r) => r.status === 'fulfilled')).toHaveLength(ATTENTES_MAX_IMAGES + 1)
+    } finally {
+      fs.rmSync(dossier, { recursive: true, force: true })
+    }
+  }, 60_000)
+
+  it('file de traitement : jamais deux tâches en même temps, ordre d’arrivée', async () => {
+    const file = new FileTraitements(10)
+    let actifs = 0
+    let pic = 0
+    const ordre: number[] = []
+    await Promise.all(
+      Array.from({ length: 5 }, (_, i) =>
+        file.executer(async () => {
+          actifs++
+          pic = Math.max(pic, actifs)
+          await new Promise((r) => setTimeout(r, 5))
+          ordre.push(i)
+          actifs--
+        }),
+      ),
+    )
+    expect(pic).toBe(1)
+    expect(ordre).toEqual([0, 1, 2, 3, 4])
+    // Une tâche en échec libère la file.
+    await expect(
+      file.executer(async () => {
+        throw new Error('x')
+      }),
+    ).rejects.toThrow('x')
+    await expect(file.executer(async () => 42)).resolves.toBe(42)
+  })
+
+  it('route d’envoi : file pleine → 503 avec Retry-After', async () => {
+    await creerUtilisateur(db, 1, 'EDITOR')
+    const app = appTest(db)
+    const png = pngGris1Bit(1200, 800)
+    const envoi = () => {
+      const corps = new FormData()
+      corps.append('fichier', new File([png], 'a.png', { type: 'image/png' }))
+      return app.request('/api/admin/medias', { method: 'POST', headers: { origin: ORIGINE, 'x-test-user': 'u1' }, body: corps })
+    }
+    const reponses = await Promise.all(Array.from({ length: ATTENTES_MAX_IMAGES + 3 }, envoi))
+    const occupe = reponses.filter((r) => r.status === 503)
+    expect(occupe.length).toBeGreaterThanOrEqual(1)
+    expect(occupe[0]!.headers.get('retry-after')).toBeTruthy()
+    expect(await occupe[0]!.json()).toMatchObject({ code: 'busy' })
+  }, 60_000)
+})
+
+describe('SEC-2 — secrets : avertissements, rien supprimé', () => {
+  let tmp: string
+  beforeEach(() => {
+    tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'fwt-sec2-'))
+  })
+  afterEach(() => fs.rmSync(tmp, { recursive: true, force: true }))
+
+  it('a) secrets.json garde un authSecret différent de celui de l’environnement : avertissement, fichier intact', () => {
+    const s1 = chargerSecrets(tmp, undefined, () => {}).authSecret
+    const avertissements: string[] = []
+    const s = chargerSecrets(tmp, 'rotation-env-'.padEnd(48, 'z'), (m) => avertissements.push(m))
+    expect(s.authSecretSource).toBe('env')
+    expect(avertissements.join('\n')).toMatch(/secrets\.json.*authSecret/s)
+    expect(JSON.parse(fs.readFileSync(s.fichier, 'utf8')).authSecret).toBe(s1)
+  })
+
+  it('a) même secret dans le fichier et l’environnement : pas d’avertissement', () => {
+    const s1 = chargerSecrets(tmp, undefined, () => {}).authSecret
+    const avertissements: string[] = []
+    chargerSecrets(tmp, s1, (m) => avertissements.push(m))
+    expect(avertissements).toEqual([])
+  })
+
+  it('b) l’environnement fournissait AUTH_SECRET puis plus : avertissement au retour au fichier, secret jamais écrit', () => {
+    const duEnv = 'secret-env-'.padEnd(48, 'q')
+    const s0 = chargerSecrets(tmp, duEnv, () => {})
+    expect(fs.readFileSync(s0.fichier, 'utf8')).not.toContain(duEnv)
+    const avertissements: string[] = []
+    const s = chargerSecrets(tmp, undefined, (m) => avertissements.push(m))
+    expect(s.authSecretSource).toBe('fichier')
+    expect(s.authSecretGenere).toBe(true)
+    expect(avertissements.join('\n')).toMatch(/AUTH_SECRET/)
+  })
+
+  it('b) fichier S1 → environnement S2 → environnement perdu : retour à S1 signalé', () => {
+    const s1 = chargerSecrets(tmp, undefined, () => {}).authSecret
+    chargerSecrets(tmp, 'rotation-env-'.padEnd(48, 'z'), () => {})
+    const avertissements: string[] = []
+    const apres = chargerSecrets(tmp, undefined, (m) => avertissements.push(m))
+    expect(apres.authSecret).toBe(s1)
+    expect(apres.authSecretGenere).toBe(false)
+    expect(avertissements.length).toBeGreaterThan(0)
+  })
+
+  it('premier démarrage sans environnement : aucun avertissement', () => {
+    const avertissements: string[] = []
+    const s = chargerSecrets(tmp, undefined, (m) => avertissements.push(m))
+    expect(s.authSecretGenere).toBe(true)
+    expect(avertissements).toEqual([])
+    const avertissements2: string[] = []
+    expect(chargerSecrets(tmp, undefined, (m) => avertissements2.push(m)).authSecretGenere).toBe(false)
+    expect(avertissements2).toEqual([])
+  })
+
+  it('c) secret neuf alors que la base contient une installation : avertissement fort vers le mode secours', async () => {
+    const neuf = { ...SECRETS_TEST, authSecretSource: 'fichier' as const, authSecretGenere: true }
+    const sansInstallation: string[] = []
+    await avertirSecretNeuf(db, neuf, (m) => sansInstallation.push(m))
+    expect(sansInstallation).toEqual([])
+
+    await ecrireReglage(db, CLES.discordClientSecret, 'v1.x.y.z')
+    const avecSecretDiscord: string[] = []
+    await avertirSecretNeuf(db, neuf, (m) => avecSecretDiscord.push(m))
+    expect(avecSecretDiscord.join('\n')).toMatch(/secours/i)
+
+    await db.setting.deleteMany({})
+    await ecrireReglage(db, CLES.setupOwner, 'u1')
+    const avecProprietaire: string[] = []
+    await avertirSecretNeuf(db, neuf, (m) => avecProprietaire.push(m))
+    expect(avecProprietaire.join('\n')).toMatch(/secours/i)
+
+    const relu: string[] = []
+    await avertirSecretNeuf(db, { ...neuf, authSecretGenere: false }, (m) => relu.push(m))
+    expect(relu).toEqual([])
+  })
+})
+
+describe.skipIf(process.platform === 'win32')('SEC-3 — droits du dossier de données et de la base', () => {
+  let tmp: string
+  beforeEach(() => {
+    tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'fwt-sec3-'))
+  })
+  afterEach(() => {
+    vi.restoreAllMocks()
+    fs.rmSync(tmp, { recursive: true, force: true })
+  })
+
+  it('DATA_DIR ramené à 700, app.db, -wal et -shm à 600', () => {
+    const dataDir = path.join(tmp, 'data')
+    fs.mkdirSync(dataDir)
+    fs.chmodSync(dataDir, 0o755)
+    const base = path.join(dataDir, 'app.db')
+    for (const f of [base, `${base}-wal`, `${base}-shm`]) {
+      fs.writeFileSync(f, '')
+      fs.chmodSync(f, 0o644)
+    }
+    resserrerDroits(dataDir, base, () => {})
+    expect(fs.statSync(dataDir).mode & 0o777).toBe(0o700)
+    for (const f of [base, `${base}-wal`, `${base}-shm`]) expect(fs.statSync(f).mode & 0o777).toBe(0o600)
+  })
+
+  it('fichiers absents ignorés ; chmod impossible : avertissement, le démarrage continue', () => {
+    const dataDir = path.join(tmp, 'data')
+    fs.mkdirSync(dataDir)
+    const base = path.join(dataDir, 'app.db')
+    fs.writeFileSync(base, '')
+    vi.spyOn(fs, 'chmodSync').mockImplementation(() => {
+      throw Object.assign(new Error('EPERM'), { code: 'EPERM' })
+    })
+    const avertissements: string[] = []
+    expect(() => resserrerDroits(dataDir, base, (m) => avertissements.push(m))).not.toThrow()
+    expect(avertissements.length).toBeGreaterThanOrEqual(1)
+  })
+})
+
+describe('SEC-5 — suppression de compte et purge des sessions', () => {
+  const supprimer = (app: ReturnType<typeof appTest>, id: string, par: string) =>
+    app.request(`/api/admin/utilisateurs/${id}`, { method: 'DELETE', headers: entetes(par) })
+
+  it('le propriétaire supprime un compte : sessions et comptes liés partent, journal sans donnée personnelle', async () => {
+    await creerUtilisateur(db, 1, 'OWNER')
+    await creerUtilisateur(db, 2, 'EDITOR')
+    await db.session.create({
+      data: { id: 's2', token: 't2', userId: 'u2', expiresAt: new Date(Date.now() + 86_400_000), ipAddress: '203.0.113.7', userAgent: 'UA' },
+    })
+    await db.account.create({ data: { id: 'a2', accountId: idDiscord(2), providerId: 'discord', userId: 'u2', accessToken: 'x' } })
+    await db.activityLog.create({ data: { action: 'ROLE_CHANGED', entityType: 'USER', entityId: 'u2', entityName: 'Membre 2', userId: 'u1' } })
+    await db.activityLog.create({ data: { action: 'UPDATED', entityType: 'CONTENT', entityId: 'hero', userId: 'u2' } })
+    const app = appTest(db)
+    const res = await supprimer(app, 'u2', 'u1')
+    expect(res.status).toBe(200)
+    expect(await db.user.count({ where: { id: 'u2' } })).toBe(0)
+    expect(await db.session.count({ where: { userId: 'u2' } })).toBe(0)
+    expect(await db.account.count({ where: { userId: 'u2' } })).toBe(0)
+    const journal = await db.activityLog.findMany({ where: { entityId: 'u2' }, orderBy: { createdAt: 'asc' } })
+    const suppression = journal.find((l) => l.action === 'DELETED')
+    expect(suppression).toMatchObject({ entityType: 'USER', userId: 'u1', entityName: null })
+    expect(JSON.stringify(journal)).not.toContain('Membre 2')
+    expect(JSON.stringify(journal)).not.toContain(idDiscord(2))
+    expect((await db.activityLog.findFirst({ where: { entityId: 'hero' } }))?.userId).toBeNull()
+  })
+
+  it('réservé au propriétaire : un ADMIN reçoit 403, rien n’est supprimé', async () => {
+    await creerUtilisateur(db, 1, 'ADMIN')
+    await creerUtilisateur(db, 2)
+    const res = await supprimer(appTest(db), 'u2', 'u1')
+    expect(res.status).toBe(403)
+    expect(await db.user.count({ where: { id: 'u2' } })).toBe(1)
+  })
+
+  it('ni soi-même, ni un compte propriétaire ; compte inconnu : 404', async () => {
+    await creerUtilisateur(db, 1, 'OWNER')
+    await creerUtilisateur(db, 2, 'OWNER')
+    const app = appTest(db)
+    expect((await supprimer(app, 'u1', 'u1')).status).toBe(409)
+    expect((await supprimer(app, 'u2', 'u1')).status).toBe(409)
+    expect(await db.user.count()).toBe(2)
+    expect((await supprimer(app, 'u9', 'u1')).status).toBe(404)
+  })
+
+  it('purge des sessions expirées : les valides restent', async () => {
+    await creerUtilisateur(db, 1)
+    await db.session.create({ data: { id: 'vieille', token: 'tv', userId: 'u1', expiresAt: new Date(Date.now() - 1000), ipAddress: '203.0.113.7' } })
+    await db.session.create({ data: { id: 'neuve', token: 'tn', userId: 'u1', expiresAt: new Date(Date.now() + 86_400_000) } })
+    expect(await purgerSessionsExpirees(db)).toBe(1)
+    expect((await db.session.findMany()).map((s) => s.id)).toEqual(['neuve'])
+  })
+
+  it('purge planifiée : au démarrage puis chaque jour, minuterie qui ne retient pas le processus', async () => {
+    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval', 'Date'] })
+    try {
+      await creerUtilisateur(db, 1)
+      await db.session.create({ data: { id: 'vieille', token: 'tv', userId: 'u1', expiresAt: new Date(Date.now() - 1000) } })
+      const minuterie = planifierPurgeSessions(db)
+      try {
+        expect(minuterie.hasRef()).toBe(false)
+        await vi.waitFor(async () => expect(await db.session.count()).toBe(0))
+        await db.session.create({ data: { id: 'bientot', token: 'tb', userId: 'u1', expiresAt: new Date(Date.now() + 3_600_000) } })
+        await vi.advanceTimersByTimeAsync(24 * 3_600_000)
+        await vi.waitFor(async () => expect(await db.session.count()).toBe(0))
+      } finally {
+        clearInterval(minuterie)
+      }
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+})
+
+describe('Relecture lot C — limiteur et clé d’adresse', () => {
+  it('table pleine : les fenêtres expirées partent d’abord, un compteur bloqué récent n’est pas remis à zéro', () => {
+    const l = new LimiteurDebit(3)
+    const t = 1_000_000
+    // « bloque » : fenêtre longue, ouverte en premier (la plus ancienne), limite dépassée.
+    l.consommer('bloque', 1, 3600, t)
+    expect(l.consommer('bloque', 1, 3600, t)).toBeGreaterThan(0)
+    // Deux fenêtres courtes ouvertes après, expirées 2 s plus tard.
+    l.consommer('court:1', 10, 1, t)
+    l.consommer('court:2', 10, 1, t)
+    // Table pleine, nouvelle clé avant la collecte périodique (60 s) : on évince les expirées.
+    l.consommer('nouvelle', 10, 60, t + 2000)
+    l.consommer('autre', 10, 60, t + 2500)
+    expect(l.consommer('bloque', 1, 3600, t + 3000)).toBeGreaterThan(0)
+  })
+
+  it('table pleine sans fenêtre expirée : la plus ancienne est évincée', () => {
+    const l = new LimiteurDebit(2)
+    const t = 1_000_000
+    l.consommer('a', 10, 60, t)
+    l.consommer('b', 10, 60, t)
+    l.consommer('c', 10, 60, t + 1000)
+    const fenetres = (l as unknown as { fenetres: Map<string, unknown> }).fenetres
+    expect([...fenetres.keys()]).toEqual(['b', 'c'])
+  })
+
+  it('adresse avec port ou crochets ; valeur vide traitée comme inconnue', () => {
+    expect(cleAdresseIp('203.0.113.7:80')).toBe('203.0.113.7')
+    expect(cleAdresseIp('[::1]')).toBe('0000:0000:0000:0000:0000:0000:0000:0000')
+    expect(cleAdresseIp('[::1]:443')).toBe('0000:0000:0000:0000:0000:0000:0000:0000')
+    expect(cleAdresseIp('[2001:db8:1:2::5]:443')).toBe('2001:0db8:0001:0002:0000:0000:0000:0000')
+    expect(cleAdresseIp('[::ffff:203.0.113.7]:80')).toBe('203.0.113.7')
+    expect(cleAdresseIp('')).toBe('inconnue')
+    expect(cleAdresseIp('   ')).toBe('inconnue')
   })
 })
