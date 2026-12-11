@@ -1,0 +1,67 @@
+# Construit l'image pour UNE architecture, sur un runner de cette architecture
+# (sans émulation), avec provenance et SBOM, sous la forme poussée par
+# empreinte qu'assemble ensuite le job de publication. La CI l'appelle avec
+# push « false » : la pull request exerce le même chemin de build que la
+# publication, sans rien envoyer. Nécessite un checkout et setup-builder.
+name: build-image
+description: Build the image for one platform, pushable by digest, with provenance and SBOM
+inputs:
+  platform:
+    description: Target platform, the runner's own (linux/amd64 or linux/arm64)
+    required: true
+  push:
+    description: "'true' to push the image by digest (no tag), 'false' to only build it"
+    required: false
+    default: 'false'
+  frontend:
+    description: Pinned Dockerfile frontend (setup-builder output)
+    required: true
+  sbom-scanner:
+    description: Pinned SBOM generator image (setup-builder output)
+    required: true
+  cache-scope:
+    description: GitHub Actions cache scope; empty for no cache at all
+    required: false
+    default: ''
+  image:
+    description: Image name, without tag
+    required: false
+    default: ghcr.io/cgs-group/fivem-website-template
+outputs:
+  digest:
+    description: Digest of the built image (sha256:...)
+    value: ${{ steps.digest.outputs.digest }}
+runs:
+  using: composite
+  steps:
+    - id: meta
+      uses: docker/metadata-action@dc802804100637a589fabce1cb79ff13a1411302 # v6.2.0
+      with:
+        images: ${{ inputs.image }}
+    - id: build
+      uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+      with:
+        context: .
+        platforms: ${{ inputs.platform }}
+        build-args: BUILDKIT_SYNTAX=${{ inputs.frontend }}
+        labels: ${{ steps.meta.outputs.labels }}
+        outputs: type=image,name=${{ inputs.image }},push-by-digest=true,name-canonical=true,push=${{ inputs.push == 'true' }}
+        # Build provenance and software bill of materials, attached to the image.
+        provenance: mode=max
+        attests: type=sbom,generator=${{ inputs.sbom-scanner }}
+        cache-from: ${{ inputs.cache-scope != '' && format('type=gha,scope={0}', inputs.cache-scope) || '' }}
+        cache-to: ${{ inputs.cache-scope != '' && format('type=gha,mode=max,scope={0}', inputs.cache-scope) || '' }}
+    - name: Check the digest
+      id: digest
+      shell: bash
+      env:
+        DIGEST: ${{ steps.build.outputs.digest }}
+        PLATFORM: ${{ inputs.platform }}
+      run: |
+        set -euo pipefail
+        if ! printf '%s' "$DIGEST" | grep -Eqx 'sha256:[0-9a-f]{64}'; then
+          echo "::error::empreinte d'image absente ou invalide pour $PLATFORM"
+          exit 1
+        fi
+        echo "digest=$DIGEST" >> "$GITHUB_OUTPUT"
+        echo "Image $PLATFORM : $DIGEST"

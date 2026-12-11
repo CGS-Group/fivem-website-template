@@ -148,3 +148,8 @@ puis reconstruction de sa propre image).
 - Appels sortants (statut FiveM, membres Discord) : hôtes fixes, codes
   validés, redirections refusées, délai et taille de réponse bornés, cache de
   60 s. Le navigateur des visiteurs ne contacte ni FiveM ni Discord.
+- Image Docker : publiée seulement depuis une étiquette de version sur `main`,
+  après une CI verte sur ce commit et l'approbation d'un mainteneur ; chaque
+  architecture construite sur son propre runner natif, outils de build et
+  actions épinglés par empreinte ; provenance signée jointe à l'image
+  (vérifiable avec `gh attestation verify`, voir le README).
