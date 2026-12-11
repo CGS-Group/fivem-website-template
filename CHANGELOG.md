@@ -4,6 +4,17 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ## [Unreleased]
 
+### Security
+
+- `AUTH_SECRET`: the warning about a trivial value no longer fires for long random secrets made of digits only. It now flags a value shorter than 32 characters, with fewer than 4 distinct characters, a short repeated pattern, a sequence (`abcd…`, `1234…`) or an example value (`change-me`, `my-secret`…).
+- Image publishing: a version tag is taken as absent from the registry only when the error is exactly a missing manifest for that tag (`<image>:<version>: not found` or `manifest unknown`); any other error (authorization, network, another reference) stops the release before any tag is set. The values checked by the workflows and release scripts (digests, pinned image references, commit, repository) are validated as a whole: a value on several lines is refused (two `FROM` lines with the same name in `.github/buildkit/Dockerfile` were accepted).
+- Image publishing: the `attester` job no longer has the `contents: read` permission (it reads nothing from the repository).
+
+### Changed
+
+- Compose files (`docker-compose.yml`, `docker-compose.caddy.yml`, the one written by `install.sh`): `/tmp` is limited to 64 MB (it could grow to half of the host memory). The server writes nothing there itself: uploads are processed in memory. SECURITY.md says that `DATA_DIR` and the database must stay under `/data` with these files.
+- Image publishing: the image digests passed from the build jobs to `publier` are kept 7 days (was 1), so `publier` can still be approved or re-run after a day.
+
 ## [1.1.1] - 2026-12-11
 
 ### Fixed
@@ -26,7 +37,7 @@ All notable changes to this project are documented here. The format follows [Kee
 - `GET /api/auth/get-session` is no longer exposed (unused, it returned the session token to page scripts).
 - Simulated test login: the return address is limited to paths of the site.
 - Image publishing: the release workflow only publishes a semver tag (`v1.2.3`, `v1.2.3-rc.1`) whose commit is on `main`, matches the `package.json` version and passed the CI; a tag such as `vtest` publishes nothing. Tags are only set after a maintainer approves the `release` environment. `latest` follows stable versions only: a pre-release never moves it, nor does an older version. The manual run (`workflow_dispatch`) is removed.
-- Image build: no more emulation (QEMU): each architecture is built on a native runner and pushed by digest, then a final step assembles the multi-architecture manifest. BuildKit, the Dockerfile frontend and the SBOM scanner are pinned by digest (`.github/buildkit/Dockerfile`, kept up to date by Dependabot); the CI runs the exact release build, without pushing. The image now carries a signed build provenance attestation (`gh attestation verify`, see the README).
+- Image build: no more emulation (QEMU): each architecture is built on a native runner and pushed by digest, then a final step assembles the multi-architecture manifest. BuildKit, the Dockerfile frontend and the SBOM scanner are pinned by digest (`.github/buildkit/Dockerfile`, kept up to date by Dependabot); the CI runs the exact release build, without pushing. Published images now carry a signed build provenance attestation (`gh attestation verify`, see the README); the 1.1.0 image itself may have none (see 1.1.1).
 - Rate limits: an IPv6 address now counts by its /64 prefix and an IPv4-mapped address as its IPv4 address (a single subscriber often holds a whole /64); the same normalized address is passed to better-auth and kept in sessions. A port or brackets around the address are ignored. The rate limiter's table is capped at 50,000 entries (expired windows are evicted first).
 - Image uploads: at most 25 megapixels (was 50; a larger image gets a clear 413 error instead of "unreadable image"), one image processed at a time in the server (a few uploads wait their turn; beyond that the server answers 503 with `Retry-After`, which does not count against the account's upload limit), sharp on a single thread without cache. Produced images are unchanged.
 - Session secret: the server now warns (and deletes nothing) when `secrets.json` still holds an `authSecret` different from `AUTH_SECRET`, when it falls back to the file secret after `AUTH_SECRET` was provided by the environment, and, loudly, when a new secret is generated while the database already holds an installation (with the way out: recovery mode).
