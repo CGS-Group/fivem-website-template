@@ -149,6 +149,13 @@ jobs:
         runner: ${{ fromJSON(github.event.repository.private && '["ubuntu-latest"]' || '["ubuntu-latest", "ubuntu-24.04-arm"]') }}
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 30
+    # Ephemeral local registry: the release's index assembly
+    # (tools/release/assemble-index.sh) runs against it, without publishing.
+    services:
+      registry:
+        image: registry:2.8.3@sha256:a3d8aaa63ed8681a604f1dea0aa03f100d5895b6a58ace528858a7b332415373
+        ports:
+          - 5000:5000
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -177,6 +184,49 @@ jobs:
           cache-scope: ci-${{ matrix.runner }}
       - name: Image size
         run: docker image ls fwt:ci
+      # The exact index assembly of release.yml (tools/release/assemble-index.sh),
+      # against the local registry: run twice for the same version, it must
+      # give the same digest (a rerun of "publier" sets the tags again on the
+      # same index), with the commit date as "created"; and it must refuse to
+      # move a version tag that already points to another content.
+      - name: Reproducible release index (local registry)
+        env:
+          PLATFORM: ${{ matrix.runner == 'ubuntu-24.04-arm' && 'linux/arm64' || 'linux/amd64' }}
+        run: |
+          set -euo pipefail
+          export IMAGE=localhost:5000/fwt VERSION=0.0.0-ci.1 EXPECTED_PLATFORMS="$PLATFORM"
+          COMMIT="$(git rev-parse HEAD)"
+          export COMMIT
+          export DOCKER_METADATA_OUTPUT_JSON="{\"tags\":[\"$IMAGE:$VERSION\"]}"
+          export DIGESTS_DIR="$RUNNER_TEMP/ci-digests"
+          digest_of() { docker buildx imagetools inspect "$1" --format '{{json .Manifest}}' | jq -r .digest; }
+          docker tag fwt:ci "$IMAGE:source"
+          docker push -q "$IMAGE:source"
+          src="$(digest_of "$IMAGE:source")"
+          mkdir -p "$DIGESTS_DIR" && touch "$DIGESTS_DIR/${src#sha256:}"
+          # 1. First publication: the version tag does not exist yet.
+          GITHUB_OUTPUT="$RUNNER_TEMP/index-1" bash tools/release/assemble-index.sh
+          sleep 3
+          # 2. Same version again, later (rerun of "publier").
+          GITHUB_OUTPUT="$RUNNER_TEMP/index-2" bash tools/release/assemble-index.sh
+          d1="$(sed -n 's/^digest=//p' "$RUNNER_TEMP/index-1")"
+          d2="$(sed -n 's/^digest=//p' "$RUNNER_TEMP/index-2")"
+          echo "run 1: $d1 / run 2: $d2"
+          [ -n "$d1" ] && [ "$d1" = "$d2" ] || { echo "::error::the index is not reproducible ($d1, $d2)"; exit 1; }
+          [ "$(digest_of "$IMAGE:$VERSION")" = "$d1" ]
+          created="$(docker buildx imagetools inspect "$IMAGE:$VERSION" --raw | jq -r '.annotations["org.opencontainers.image.created"]')"
+          expected="$(date -u -d "@$(git log -1 --format=%ct HEAD)" +%Y-%m-%dT%H:%M:%S.000Z)"
+          [ "$created" = "$expected" ] || { echo "::error::created is $created, expected the commit date $expected"; exit 1; }
+          # 3. The version tag already points to another content: refused,
+          # and the tag is left untouched.
+          docker buildx imagetools create -t "$IMAGE:$VERSION" --annotation "index:org.example.other=1" "$IMAGE@$src"
+          other="$(digest_of "$IMAGE:$VERSION")"
+          [ "$other" != "$d1" ]
+          if GITHUB_OUTPUT=/dev/null bash tools/release/assemble-index.sh; then
+            echo "::error::a version tag pointing to another content was overwritten"; exit 1
+          fi
+          [ "$(digest_of "$IMAGE:$VERSION")" = "$other" ]
+          echo "Reproducible index: $d1; a different existing content is refused."
       - name: Start with a named volume and zero variables
         run: |
           docker run -d --name fwt -p 3000:3000 -v fwt-data:/data fwt:ci

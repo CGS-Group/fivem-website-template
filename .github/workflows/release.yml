@@ -12,8 +12,16 @@
 #                emulation), each image pushed by digest only, with no tag.
 #   3. publier   waits for a maintainer's approval (environment "release"),
 #                checks again that no newer stable version was tagged meanwhile,
-#                then assembles the multi-architecture manifest, sets the tags
-#                and signs a build provenance attestation.
+#                then assembles the multi-architecture index and sets the tags
+#                (tools/release/assemble-index.sh). The index is reproducible:
+#                its annotations come from the tagged commit only, so setting
+#                the tags again for the same version gives the same digest,
+#                and a version tag that already points to another content is
+#                never moved.
+#   4. attester  signs a build provenance attestation (Sigstore) for the digest
+#                published by "publier", with up to three attempts. If it still
+#                fails (transparency log outage), "Re-run failed jobs" runs
+#                this job alone: no new approval, the tags are not set again.
 # A pre-release (v1.2.0-rc.1) only gets its own tag: never :latest, :1.2 or :1.
 #
 # Build tools (BuildKit, Dockerfile frontend, SBOM scanner) are pinned by
@@ -129,8 +137,8 @@ jobs:
     permissions:
       contents: read
       packages: write
-      id-token: write
-      attestations: write
+    outputs:
+      digest: ${{ steps.manifest.outputs.digest }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -145,12 +153,12 @@ jobs:
           registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
-      # latest=auto: :latest only for a semver tag without pre-release part.
-      # Pre-releases get no :<major>.<minor> nor :<major> either.
+      # Tags only: latest=auto gives :latest only for a semver tag without
+      # pre-release part; pre-releases get no :<major>.<minor> nor :<major>
+      # either. Its annotations are not used (the "created" date is the time
+      # of the job): assemble-index.sh builds reproducible ones.
       - id: meta
         uses: docker/metadata-action@dc802804100637a589fabce1cb79ff13a1411302 # v6.2.0
-        env:
-          DOCKER_METADATA_ANNOTATIONS_LEVELS: index
         with:
           images: ${{ env.IMAGE }}
           flavor: |
@@ -166,39 +174,81 @@ jobs:
         env:
           TAG: ${{ github.ref_name }}
         run: node tools/release/check-no-newer.mjs --tag "$TAG" --remote origin
-      - name: Assemble the multi-architecture manifest and set the tags
+      # Same script as the CI's "docker" job, which runs it twice against a
+      # local registry and checks that both runs give the same digest.
+      - name: Assemble the multi-architecture index and set the tags
         id: manifest
         env:
           VERSION: ${{ needs.verifier.outputs.version }}
+          COMMIT: ${{ github.sha }}
+          DIGESTS_DIR: ${{ runner.temp }}/digests
+          EXPECTED_PLATFORMS: linux/amd64,linux/arm64
+        run: bash tools/release/assemble-index.sh
+
+  # Separate job: a transparency log outage no longer fails "publier", and
+  # "Re-run failed jobs" restarts this job alone, without asking for a new
+  # approval and without setting the tags again. No environment: it only
+  # signs the digest that "publier" published after the approval (it cannot
+  # sign anything else); the signing identity checked by
+  # « gh attestation verify --signer-workflow » is the workflow file and the
+  # tag, not the environment.
+  attester:
+    name: Sign the build provenance
+    needs: publier
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      packages: write
+      id-token: write
+      attestations: write
+    steps:
+      - name: Digest published by "publier"
+        env:
+          DIGEST: ${{ needs.publier.outputs.digest }}
         run: |
-          set -euo pipefail
-          cd "$RUNNER_TEMP/digests"
-          sources=()
-          for f in *; do
-            printf '%s' "$f" | grep -Eqx '[0-9a-f]{64}' || { echo "::error::unexpected digest file"; exit 1; }
-            sources+=("$IMAGE@sha256:$f")
-          done
-          [ "${#sources[@]}" -eq 2 ] || { echo "::error::expected 2 images (amd64, arm64), got ${#sources[@]}"; exit 1; }
-          tags=()
-          while IFS= read -r t; do tags+=(-t "$t"); done < <(jq -r '.tags[]' <<< "$DOCKER_METADATA_OUTPUT_JSON")
-          jq -e --arg t "$IMAGE:$VERSION" '.tags | index($t) != null' <<< "$DOCKER_METADATA_OUTPUT_JSON" > /dev/null \
-            || { echo "::error::the version tag $VERSION is missing from the computed tags"; exit 1; }
-          annotations=()
-          while IFS= read -r a; do annotations+=(--annotation "$a"); done < <(jq -r '(.annotations // [])[]' <<< "$DOCKER_METADATA_OUTPUT_JSON")
-          echo "Tags: ${tags[*]}"
-          docker buildx imagetools create "${tags[@]}" "${annotations[@]}" "${sources[@]}"
-          manifest="$(docker buildx imagetools inspect "$IMAGE:$VERSION" --format '{{json .Manifest}}')"
-          digest="$(jq -r .digest <<< "$manifest")"
-          printf '%s' "$digest" | grep -Eqx 'sha256:[0-9a-f]{64}' || { echo "::error::invalid manifest digest"; exit 1; }
-          platforms="$(jq -r '[.manifests[] | .platform // empty | select(.os != "unknown") | "\(.os)/\(.architecture)"] | sort | join(",")' <<< "$manifest")"
-          [ "$platforms" = "linux/amd64,linux/arm64" ] || { echo "::error::unexpected platforms: $platforms"; exit 1; }
-          echo "digest=$digest" >> "$GITHUB_OUTPUT"
-          echo "Published $IMAGE:$VERSION ($digest, $platforms)"
+          printf '%s' "$DIGEST" | grep -Eqx 'sha256:[0-9a-f]{64}' || { echo "::error::invalid or missing index digest"; exit 1; }
+          echo "Signing $IMAGE@$DIGEST"
+      # push-to-registry reads the registry credentials of docker login.
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
       # Signed build provenance (Sigstore), stored with the image: check it
-      # with « gh attestation verify » (see the README).
-      - uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+      # with « gh attestation verify » (see the README). Up to three attempts,
+      # 2 then 5 minutes apart, for a passing outage of Sigstore (Fulcio,
+      # Rekor). An attempt that failed after storing its attestation only
+      # leaves an extra valid attestation: the next attempt signs again.
+      - id: essai1
+        continue-on-error: true
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
         with:
           subject-name: ${{ env.IMAGE }}
-          subject-digest: ${{ steps.manifest.outputs.digest }}
+          subject-digest: ${{ needs.publier.outputs.digest }}
+          push-to-registry: true
+          create-storage-record: false
+      - name: Wait before the second attempt
+        if: steps.essai1.outcome == 'failure'
+        run: sleep 120
+      - id: essai2
+        if: steps.essai1.outcome == 'failure'
+        continue-on-error: true
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-name: ${{ env.IMAGE }}
+          subject-digest: ${{ needs.publier.outputs.digest }}
+          push-to-registry: true
+          create-storage-record: false
+      - name: Wait before the last attempt
+        if: steps.essai2.outcome == 'failure'
+        run: sleep 300
+      # Last attempt, without continue-on-error: its failure fails the job.
+      - id: essai3
+        if: steps.essai2.outcome == 'failure'
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-name: ${{ env.IMAGE }}
+          subject-digest: ${{ needs.publier.outputs.digest }}
           push-to-registry: true
           create-storage-record: false

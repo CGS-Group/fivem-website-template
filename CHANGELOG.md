@@ -4,6 +4,13 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ## [Unreleased]
 
+### Fixed
+
+- Image publishing: the build provenance is signed in its own job (`attester`), after the tags are set, with up to three attempts a few minutes apart. When the Sigstore transparency log is down, *Re-run failed jobs* now runs the signature alone: no new approval, and the tags are not set again (at the 1.1.0 release, re-running the failed job set the tags again on a new index, with another digest).
+- Image publishing: the multi-architecture index is reproducible. Its annotations (including `org.opencontainers.image.created`, now the date of the tagged commit instead of the time of the job) come from the tagged commit only, so setting the tags again for the same version gives the same digest. A version tag that already points to another content is never moved: the release stops instead. The CI assembles the index twice against a local registry and checks both digests match.
+- Version 1.1.0 may have no build provenance attestation: its signature failed during a Sigstore outage (see the README).
+- `.env.example`: with the provided Compose files (read-only root filesystem), only `/data` and `/tmp` are writable, so `DATA_DIR` must stay under `/data`.
+
 ## [1.1.0] - 2026-12-11
 
 ### Security
