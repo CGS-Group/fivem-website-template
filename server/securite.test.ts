@@ -904,10 +904,21 @@ describe('SEC-1 — secret Discord indéchiffrable (AUTH_SECRET changé, secrets
     const journal = await db.activityLog.findFirstOrThrow({ where: { entityId: 'discord' } })
     expect(journal).toMatchObject({ actorLabel: 'secours' })
 
-    // Secret de nouveau déchiffrable : le mode est refermé.
+    // Tant qu'aucune connexion n'a réussi, le mode reste ouvert : une ressaisie erronée se corrige.
+    const page = await app.request('/setup', { headers: { cookie } }, socket('192.0.2.20'))
+    expect(page.status).toBe(200)
+    expect(await page.text()).toContain('"secoursEnAttente":true')
+    const correction = await poster(app, '/api/setup/discord', { clientId: idDiscord(72), clientSecret: 'c'.repeat(32) }, { cookie })
+    expect(correction.status).toBe(200)
+    expect((await auth.identifiants())?.clientId).toBe(idDiscord(72))
+    expect((await poster(app, '/api/setup/claim', {}, { cookie })).status).toBe(404)
+
+    // Première connexion réussie : le mode est refermé.
+    const ctx = await (await auth.instance('http://localhost')).$context
+    await ctx.internalAdapter.createSession('u1')
     expect((await app.request('/setup', {}, socket('192.0.2.20'))).status).toBe(404)
     expect((await poster(app, '/api/setup/code', { code: CODE_SECOURS })).status).toBe(404)
-    expect((await poster(app, '/api/setup/discord', { clientId: idDiscord(72), clientSecret: 'c'.repeat(32) }, { cookie })).status).toBe(404)
+    expect((await poster(app, '/api/setup/discord', { clientId: idDiscord(73), clientSecret: 'd'.repeat(32) }, { cookie })).status).toBe(404)
   })
 
   it('essais du code de secours limités', async () => {

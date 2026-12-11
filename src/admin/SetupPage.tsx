@@ -97,6 +97,15 @@ export default function SetupPage({ state }: { state: SetupState }) {
         </p>
       )}
       {erreur ? <Alert ton="erreur">{erreur}</Alert> : null}
+      {state.secoursEnAttente ? (
+        <Alert>
+          Identifiants enregistrés ; essayez de{' '}
+          <a href="/admin/connexion" className="text-orange-400 hover:underline">
+            vous connecter
+          </a>
+          . Tant qu'aucune connexion n'a réussi, vous pouvez les ressaisir ici.
+        </Alert>
+      ) : null}
 
       <Etape numero={1} titre={secours ? 'Code de secours' : "Code d'installation"} fait={state.codeVerified}>
         {state.codeVerified ? (

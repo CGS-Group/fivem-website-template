@@ -15,7 +15,10 @@
 // journaux un code de secours (même format, mêmes protections que le code
 // d'installation : essais limités, comparaison à temps constant), et seule
 // l'étape « application Discord » de l'assistant est rouverte : ni premier
-// propriétaire, ni adresse. Le mode se referme dès que le secret se déchiffre.
+// propriétaire, ni adresse. Après la ressaisie, le mode reste ouvert (même
+// code, mêmes limites) tant qu'aucune connexion Discord n'a réussi : une
+// ressaisie erronée peut être corrigée. Il se referme à la première session
+// créée (marqueur CLES.secoursEnAttente, effacé par auth.ts).
 //
 // Adresse du site : pendant l'installation, elle est déduite de la requête
 // (celle que voit le navigateur) ; elle est enregistrée à la validation du
@@ -61,13 +64,26 @@ export async function installationTerminee(db: Db): Promise<boolean> {
 }
 
 /**
- * Mode secours actif : installation terminée, identifiants Discord absents de
- * l'environnement, secret Discord enregistré mais indéchiffrable.
+ * Mode secours : installation terminée, identifiants Discord absents de
+ * l'environnement, et secret Discord enregistré indéchiffrable (« ouvert »),
+ * ou ressaisi sans connexion réussie depuis (« en attente »). null sinon.
  */
+export async function etatSecours(
+  db: Db,
+  env: Env,
+  auth: Pick<GestionnaireAuth, 'etatSecretDiscord'>,
+): Promise<'ouvert' | 'en-attente' | null> {
+  if (env.DISCORD_CLIENT_ID || env.DISCORD_CLIENT_SECRET) return null
+  const etat = await auth.etatSecretDiscord()
+  let mode: 'ouvert' | 'en-attente' | null = null
+  if (etat === 'indechiffrable') mode = 'ouvert'
+  else if (etat === 'ok' && (await lireReglageTexte(db, CLES.secoursEnAttente)) !== null) mode = 'en-attente'
+  return mode && (await installationTerminee(db)) ? mode : null
+}
+
+/** Mode secours actif (ouvert ou en attente d'une première connexion), cf. etatSecours. */
 export async function modeSecoursActif(db: Db, env: Env, auth: Pick<GestionnaireAuth, 'etatSecretDiscord'>): Promise<boolean> {
-  if (env.DISCORD_CLIENT_ID || env.DISCORD_CLIENT_SECRET) return false
-  if ((await auth.etatSecretDiscord()) !== 'indechiffrable') return false
-  return installationTerminee(db)
+  return (await etatSecours(db, env, auth)) !== null
 }
 
 export function modeSetup(env: Env): ModeSetup {
@@ -139,12 +155,13 @@ export function creerSetup(deps: {
 
   /** État de l'assistant pour la page /setup. */
   async function etat(c: Context<AppEnv>, erreur: string | null): Promise<SetupState> {
-    const [identifiants, clientIdReglage, user, secours] = await Promise.all([
+    const [identifiants, clientIdReglage, user, modeSecoursCourant] = await Promise.all([
       auth.identifiants(),
       lireReglageTexte(db, CLES.discordClientId),
       c.var.session(),
-      modeSecours(),
+      etatSecours(db, env, auth),
     ])
+    const secours = modeSecoursCourant !== null
     const fromEnv = identifiants?.source === 'env'
     return {
       siteUrl: c.var.siteUrl,
@@ -157,6 +174,7 @@ export function creerSetup(deps: {
       },
       codeVerified: codeValide(c, secours),
       secours,
+      secoursEnAttente: modeSecoursCourant === 'en-attente',
       user: !secours && user ? { name: user.name, image: user.image } : null,
       mode: modeSetup(env),
       eligible: !secours && user ? await estEligible(db, env, user) : false,
@@ -204,6 +222,8 @@ export function creerSetup(deps: {
     const corps = await lireCorps(c, DiscordSchema)
     await ecrireReglage(db, CLES.discordClientId, corps.clientId)
     await ecrireReglage(db, CLES.discordClientSecret, chiffrer(corps.clientSecret, secrets.authSecret, USAGE_SECRET_DISCORD))
+    // Mode secours : reste ouvert jusqu'à la première connexion réussie.
+    if (secours) await ecrireReglage(db, CLES.secoursEnAttente, new Date().toISOString())
     auth.invalider()
     await journaliser(db, {
       action: 'UPDATED',
@@ -213,7 +233,7 @@ export function creerSetup(deps: {
       actorLabel: secours ? 'secours' : 'setup',
       details: { clientId: corps.clientId, ...(secours ? { cause: 'secret indéchiffrable (mode secours)' } : {}) },
     })
-    if (secours) log.info('Mode secours : application Discord ressaisie, connexion rétablie ; le mode secours est refermé.')
+    if (secours) log.info('Mode secours : application Discord ressaisie. Le mode reste ouvert jusqu\'à la première connexion réussie.')
     return c.json({ ok: true })
   })
 

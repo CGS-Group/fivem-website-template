@@ -239,6 +239,16 @@ function creerInstance(db: Db, env: Env, secrets: Secrets, siteUrl: string, disc
             }
             return { data: session }
           },
+          // Session créée : première connexion réussie après une ressaisie en
+          // mode secours, qui se referme (cf. setup.ts).
+          after: async () => {
+            try {
+              const { count } = await db.setting.deleteMany({ where: { key: CLES.secoursEnAttente } })
+              if (count > 0) log.info('Mode secours refermé : connexion Discord réussie.')
+            } catch (err) {
+              log.error('Mode secours : marqueur impossible à effacer', err)
+            }
+          },
         },
       },
     },

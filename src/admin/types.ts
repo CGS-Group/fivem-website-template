@@ -42,6 +42,8 @@ export interface SetupState {
    * (AUTH_SECRET changé) ; seule l'étape « application Discord » est ouverte.
    */
   secours: boolean
+  /** Mode secours : identifiants ressaisis, aucune connexion réussie depuis (ils restent modifiables). */
+  secoursEnAttente: boolean
   user: { name: string; image: string | null } | null
   /**
    * Qui peut devenir propriétaire : le premier connecté, un ID de

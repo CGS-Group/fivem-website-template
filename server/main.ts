@@ -11,7 +11,7 @@ import { ouvrirBase } from './db.ts'
 import { appliquerMigrations, cheminBase, sauvegarderBase } from './migrate.ts'
 import { creerGestionnaireAuth, recalculerRoles } from './auth.ts'
 import { creerApp } from './app.ts'
-import { installationTerminee, modeSecoursActif, modeSetup } from './setup.ts'
+import { etatSecours, installationTerminee, modeSetup } from './setup.ts'
 import { CLES, lireReglageTexte } from './settings.ts'
 import type { SourcesRendu } from './ssr.ts'
 import { log } from './log.ts'
@@ -84,11 +84,17 @@ export async function demarrer(opts: OptionsDemarrage): Promise<Server> {
       'Adresse du site non enregistrée : elle est déduite de chaque requête (en-tête Host). Renseignez-la dans Administration > Réglages du site, ou définissez SITE_URL.',
     )
   }
-  if (await modeSecoursActif(db, env, auth)) {
+  const secours = await etatSecours(db, env, auth)
+  if (secours) {
     log.warn('')
-    log.warn('MODE SECOURS : le secret de l\'application Discord enregistré ne peut plus être déchiffré')
-    log.warn('(AUTH_SECRET a changé, ou secrets.json a été perdu). Plus personne ne peut se connecter.')
-    log.warn('  Ouvrez /setup et ressaisissez le Client ID et le Client Secret de l\'application Discord.')
+    if (secours === 'ouvert') {
+      log.warn('MODE SECOURS : le secret de l\'application Discord enregistré ne peut plus être déchiffré')
+      log.warn('(AUTH_SECRET a changé, ou secrets.json a été perdu). Plus personne ne peut se connecter.')
+      log.warn('  Ouvrez /setup et ressaisissez le Client ID et le Client Secret de l\'application Discord.')
+    } else {
+      log.warn('MODE SECOURS toujours ouvert : identifiants Discord ressaisis, aucune connexion réussie depuis.')
+      log.warn('  Essayez de vous connecter ; en cas d\'erreur, ressaisissez-les dans /setup.')
+    }
     log.warn(`  Code de secours : ${codeSecours}`)
     log.warn('  Ou bien fournissez DISCORD_CLIENT_ID et DISCORD_CLIENT_SECRET par l\'environnement.')
     log.warn('')

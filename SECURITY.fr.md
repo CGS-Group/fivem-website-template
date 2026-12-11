@@ -94,8 +94,10 @@ puis reconstruction de sa propre image).
   rouvre **uniquement** son étape « application Discord », pour ressaisir le
   Client ID et le Client Secret, rechiffrés avec le secret du moment. Rien
   d'autre n'est rouvert (ni désignation du propriétaire, ni adresse du site).
-  Le mode se referme dès que le secret se déchiffre de nouveau ; la
-  ressaisie est inscrite au journal d'activité. Ne partagez pas les journaux
+  Après la ressaisie, le mode reste ouvert (même code, mêmes limites) tant
+  qu'aucune connexion Discord n'a réussi, pour corriger une erreur ; il se
+  referme à la première session créée. La ressaisie est inscrite au journal
+  d'activité. Ne partagez pas les journaux
   tant que le mode secours est ouvert.
 - Autre possibilité : fournir `DISCORD_CLIENT_ID` et `DISCORD_CLIENT_SECRET`
   par l'environnement. Ils priment sur les valeurs enregistrées, et le mode
