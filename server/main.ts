@@ -11,7 +11,7 @@ import { ouvrirBase } from './db.ts'
 import { appliquerMigrations, cheminBase, sauvegarderBase } from './migrate.ts'
 import { creerGestionnaireAuth, recalculerRoles } from './auth.ts'
 import { creerApp } from './app.ts'
-import { etatSecours, installationTerminee, modeSetup } from './setup.ts'
+import { avertirSecretNeuf, etatSecours, installationTerminee, modeSetup } from './setup.ts'
 import { CLES, lireReglageTexte } from './settings.ts'
 import type { SourcesRendu } from './ssr.ts'
 import { log } from './log.ts'
@@ -53,6 +53,8 @@ export async function demarrer(opts: OptionsDemarrage): Promise<Server> {
   appliquerMigrations(opts.racine, databaseUrl)
 
   const db = await ouvrirBase(databaseUrl)
+  // Secret neuf alors que la base contient déjà une installation (cf. SEC-2).
+  await avertirSecretNeuf(db, secrets, (m) => log.warn(m))
   // Rôles recalculés avec la configuration courante (ID retiré de
   // ADMIN_DISCORD_IDS…) : un rôle qui baisse ferme les sessions du compte.
   const rolesModifies = await recalculerRoles(db, env)

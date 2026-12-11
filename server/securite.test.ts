@@ -33,6 +33,8 @@ import type { Contenus } from '../src/content/schemas.ts'
 import zlib from 'node:zlib'
 import { ATTENTES_MAX_IMAGES, FileTraitements, traiterImage } from './medias.ts'
 import { cleAdresseIp, LimiteurDebit } from './rate-limit.ts'
+import { chargerSecrets } from './secrets.ts'
+import { avertirSecretNeuf } from './setup.ts'
 
 let db: Db
 let fermer: () => Promise<void>
@@ -1241,4 +1243,81 @@ describe('FIC-3 — médias : coût de décodage borné', () => {
     expect(occupe[0]!.headers.get('retry-after')).toBeTruthy()
     expect(await occupe[0]!.json()).toMatchObject({ code: 'busy' })
   }, 60_000)
+})
+
+describe('SEC-2 — secrets : avertissements, rien supprimé', () => {
+  let tmp: string
+  beforeEach(() => {
+    tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'fwt-sec2-'))
+  })
+  afterEach(() => fs.rmSync(tmp, { recursive: true, force: true }))
+
+  it('a) secrets.json garde un authSecret différent de celui de l’environnement : avertissement, fichier intact', () => {
+    const s1 = chargerSecrets(tmp, undefined, () => {}).authSecret
+    const avertissements: string[] = []
+    const s = chargerSecrets(tmp, 'rotation-env-'.padEnd(48, 'z'), (m) => avertissements.push(m))
+    expect(s.authSecretSource).toBe('env')
+    expect(avertissements.join('\n')).toMatch(/secrets\.json.*authSecret/s)
+    expect(JSON.parse(fs.readFileSync(s.fichier, 'utf8')).authSecret).toBe(s1)
+  })
+
+  it('a) même secret dans le fichier et l’environnement : pas d’avertissement', () => {
+    const s1 = chargerSecrets(tmp, undefined, () => {}).authSecret
+    const avertissements: string[] = []
+    chargerSecrets(tmp, s1, (m) => avertissements.push(m))
+    expect(avertissements).toEqual([])
+  })
+
+  it('b) l’environnement fournissait AUTH_SECRET puis plus : avertissement au retour au fichier, secret jamais écrit', () => {
+    const duEnv = 'secret-env-'.padEnd(48, 'q')
+    const s0 = chargerSecrets(tmp, duEnv, () => {})
+    expect(fs.readFileSync(s0.fichier, 'utf8')).not.toContain(duEnv)
+    const avertissements: string[] = []
+    const s = chargerSecrets(tmp, undefined, (m) => avertissements.push(m))
+    expect(s.authSecretSource).toBe('fichier')
+    expect(s.authSecretGenere).toBe(true)
+    expect(avertissements.join('\n')).toMatch(/AUTH_SECRET/)
+  })
+
+  it('b) fichier S1 → environnement S2 → environnement perdu : retour à S1 signalé', () => {
+    const s1 = chargerSecrets(tmp, undefined, () => {}).authSecret
+    chargerSecrets(tmp, 'rotation-env-'.padEnd(48, 'z'), () => {})
+    const avertissements: string[] = []
+    const apres = chargerSecrets(tmp, undefined, (m) => avertissements.push(m))
+    expect(apres.authSecret).toBe(s1)
+    expect(apres.authSecretGenere).toBe(false)
+    expect(avertissements.length).toBeGreaterThan(0)
+  })
+
+  it('premier démarrage sans environnement : aucun avertissement', () => {
+    const avertissements: string[] = []
+    const s = chargerSecrets(tmp, undefined, (m) => avertissements.push(m))
+    expect(s.authSecretGenere).toBe(true)
+    expect(avertissements).toEqual([])
+    const avertissements2: string[] = []
+    expect(chargerSecrets(tmp, undefined, (m) => avertissements2.push(m)).authSecretGenere).toBe(false)
+    expect(avertissements2).toEqual([])
+  })
+
+  it('c) secret neuf alors que la base contient une installation : avertissement fort vers le mode secours', async () => {
+    const neuf = { ...SECRETS_TEST, authSecretSource: 'fichier' as const, authSecretGenere: true }
+    const sansInstallation: string[] = []
+    await avertirSecretNeuf(db, neuf, (m) => sansInstallation.push(m))
+    expect(sansInstallation).toEqual([])
+
+    await ecrireReglage(db, CLES.discordClientSecret, 'v1.x.y.z')
+    const avecSecretDiscord: string[] = []
+    await avertirSecretNeuf(db, neuf, (m) => avecSecretDiscord.push(m))
+    expect(avecSecretDiscord.join('\n')).toMatch(/secours/i)
+
+    await db.setting.deleteMany({})
+    await ecrireReglage(db, CLES.setupOwner, 'u1')
+    const avecProprietaire: string[] = []
+    await avertirSecretNeuf(db, neuf, (m) => avecProprietaire.push(m))
+    expect(avecProprietaire.join('\n')).toMatch(/secours/i)
+
+    const relu: string[] = []
+    await avertirSecretNeuf(db, { ...neuf, authSecretGenere: false }, (m) => relu.push(m))
+    expect(relu).toEqual([])
+  })
 })
