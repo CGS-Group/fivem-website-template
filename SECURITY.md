@@ -40,14 +40,15 @@ This is a self-hosted template: each operator applies updates (`docker compose p
 ### Installation
 
 - The **setup code** is only printed in the server logs: do not share those logs until `/setup` is finished.
-- Finish the setup right after the first start. Once the owner is set, `/setup` is gone for good.
+- Finish the setup right after the first start. Once the owner is set, `/setup` is gone for good, except for the recovery mode below (Discord application step only).
 - Never set `NODE_ENV=test` in production (simulated login used by automated tests; it stays closed outside the loopback interface anyway).
 
 ### Data and backups
 
 - The **`/data`** volume holds the whole state of the site: SQLite database (`app.db`), `secrets.json` (session secret and setup code), uploaded images (`uploads/`) and automatic backups (`backups/`, the last 5, made before each migration).
 - Back up `/data` regularly **off the server**, and protect those backups like secrets: `secrets.json` can sign sessions and decrypt the Discord application secret.
-- `AUTH_SECRET` can be provided by the environment (secret manager): it is then never written to disk. Changing it signs everyone out and requires re-entering the Discord secret in `/setup`.
+- `AUTH_SECRET` can be provided by the environment (secret manager): it is then never written to disk. Changing it (or losing `secrets.json`) signs everyone out, and the saved Discord application secret can no longer be decrypted, so nobody can log in. The server then starts in **recovery mode**: it prints a **recovery code** in its logs (drawn at each start, never written to disk; same format and protections as the setup code: limited attempts, constant-time check), and `/setup` reopens **only** its "Discord application" step, to re-enter the Client ID and Client Secret, encrypted again with the current secret. Nothing else reopens (no owner claim, no site address). The mode closes as soon as the secret can be decrypted again; the change is recorded in the activity log. Do not share the logs while the recovery mode is open.
+- Alternative: provide `DISCORD_CLIENT_ID` and `DISCORD_CLIENT_SECRET` as environment variables. They take precedence over the saved values, and the recovery mode stays closed.
 - The server runs as a non-root user (`node`, uid 1000) and only `/data` is writable. The image entrypoint starts as root only long enough to give `/data` to that user (without following symbolic links), then drops its privileges.
 
 ### Accounts and roles

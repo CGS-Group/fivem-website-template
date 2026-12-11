@@ -69,7 +69,8 @@ puis reconstruction de sa propre image).
 - Le **code d'installation** n'est affiché que dans les journaux du serveur :
   ne partagez pas ces journaux tant que `/setup` n'est pas terminé.
 - Terminez l'installation juste après le premier démarrage. Une fois le
-  propriétaire désigné, `/setup` n'existe plus, définitivement.
+  propriétaire désigné, `/setup` n'existe plus, définitivement, hors mode
+  secours ci-dessous (étape « application Discord » seule).
 - Ne définissez jamais `NODE_ENV=test` en production (connexion simulée des
   tests automatisés ; elle reste de toute façon fermée hors boucle locale).
 
@@ -83,8 +84,22 @@ puis reconstruction de sa propre image).
   sauvegardes comme des secrets : `secrets.json` permet de signer des
   sessions et de déchiffrer le secret de l'application Discord.
 - `AUTH_SECRET` peut être fourni par l'environnement (gestionnaire de
-  secrets) : il n'est alors jamais écrit sur le disque. Le changer déconnecte
-  tout le monde et oblige à ressaisir le secret Discord dans `/setup`.
+  secrets) : il n'est alors jamais écrit sur le disque. Le changer (ou perdre
+  `secrets.json`) déconnecte tout le monde, et le secret de l'application
+  Discord enregistré ne se déchiffre plus : plus personne ne peut se
+  connecter. Le serveur démarre alors en **mode secours** : il affiche dans
+  ses journaux un **code de secours** (tiré à chaque démarrage, jamais écrit
+  sur le disque ; même format et mêmes protections que le code
+  d'installation : essais limités, comparaison à temps constant), et `/setup`
+  rouvre **uniquement** son étape « application Discord », pour ressaisir le
+  Client ID et le Client Secret, rechiffrés avec le secret du moment. Rien
+  d'autre n'est rouvert (ni désignation du propriétaire, ni adresse du site).
+  Le mode se referme dès que le secret se déchiffre de nouveau ; la
+  ressaisie est inscrite au journal d'activité. Ne partagez pas les journaux
+  tant que le mode secours est ouvert.
+- Autre possibilité : fournir `DISCORD_CLIENT_ID` et `DISCORD_CLIENT_SECRET`
+  par l'environnement. Ils priment sur les valeurs enregistrées, et le mode
+  secours reste fermé.
 - Le serveur tourne sous un utilisateur non root (`node`, uid 1000) ; seul
   `/data` est inscriptible. Le point d'entrée de l'image démarre en root le
   seul temps de rendre `/data` à cet utilisateur (sans suivre les liens

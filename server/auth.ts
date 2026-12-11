@@ -229,42 +229,59 @@ function creerInstance(db: Db, env: Env, secrets: Secrets, siteUrl: string, disc
 
 export type InstanceAuth = ReturnType<typeof creerInstance>
 
+/**
+ * État du secret de l'application Discord : fourni par l'environnement,
+ * enregistré et lisible, absent, ou enregistré mais indéchiffrable avec
+ * AUTH_SECRET (secret changé, secrets.json perdu : cf. mode secours, setup.ts).
+ */
+export type EtatSecretDiscord = 'env' | 'ok' | 'absent' | 'indechiffrable'
+
 export function creerGestionnaireAuth(db: Db, env: Env, secrets: Secrets) {
   const instances = new Map<string, InstanceAuth>()
-  let identifiants: Promise<IdentifiantsDiscord | null> | null = null
+  let chargement: Promise<{ identifiants: IdentifiantsDiscord | null; etat: EtatSecretDiscord }> | null = null
 
-  async function chargerIdentifiants(): Promise<IdentifiantsDiscord | null> {
+  async function chargerIdentifiants(): Promise<{ identifiants: IdentifiantsDiscord | null; etat: EtatSecretDiscord }> {
     if (env.DISCORD_CLIENT_ID && env.DISCORD_CLIENT_SECRET) {
-      return { clientId: env.DISCORD_CLIENT_ID, clientSecret: env.DISCORD_CLIENT_SECRET, source: 'env' }
+      return { identifiants: { clientId: env.DISCORD_CLIENT_ID, clientSecret: env.DISCORD_CLIENT_SECRET, source: 'env' }, etat: 'env' }
     }
     const [clientId, secretChiffre] = await Promise.all([
       lireReglageTexte(db, CLES.discordClientId),
       lireReglageTexte(db, CLES.discordClientSecret),
     ])
-    if (!clientId || !secretChiffre) return null
+    if (!clientId || !secretChiffre) return { identifiants: null, etat: 'absent' }
     try {
-      return { clientId, clientSecret: dechiffrer(secretChiffre, secrets.authSecret, USAGE_SECRET_DISCORD), source: 'setup' }
+      const clientSecret = dechiffrer(secretChiffre, secrets.authSecret, USAGE_SECRET_DISCORD)
+      return { identifiants: { clientId, clientSecret, source: 'setup' }, etat: 'ok' }
     } catch {
       log.warn(
-        'Le secret Discord enregistré ne peut pas être déchiffré (AUTH_SECRET a changé ?) : ressaisissez-le dans /setup.',
+        'Le secret Discord enregistré ne peut pas être déchiffré (AUTH_SECRET a changé, ou secrets.json a été perdu) : connexion Discord impossible. Ressaisissez-le dans /setup avec le code de secours affiché au démarrage du serveur, ou fournissez DISCORD_CLIENT_ID et DISCORD_CLIENT_SECRET par l\'environnement.',
       )
-      return null
+      return { identifiants: null, etat: 'indechiffrable' }
     }
+  }
+
+  function charger() {
+    chargement ??= chargerIdentifiants().catch((err) => {
+      chargement = null
+      throw err
+    })
+    return chargement
   }
 
   return {
     /** Identifiants Discord en vigueur (env prioritaire), ou null. */
-    identifiants(): Promise<IdentifiantsDiscord | null> {
-      identifiants ??= chargerIdentifiants().catch((err) => {
-        identifiants = null
-        throw err
-      })
-      return identifiants
+    async identifiants(): Promise<IdentifiantsDiscord | null> {
+      return (await charger()).identifiants
+    },
+
+    /** État du secret Discord (cf. EtatSecretDiscord). */
+    async etatSecretDiscord(): Promise<EtatSecretDiscord> {
+      return (await charger()).etat
     },
 
     /** À appeler après une modification des identifiants Discord. */
     invalider(): void {
-      identifiants = null
+      chargement = null
       instances.clear()
     },
 

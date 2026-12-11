@@ -6,7 +6,9 @@ import path from 'node:path'
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { Db } from './db.ts'
 import { creerApp } from './app.ts'
-import { creerGestionnaireAuth, recalculerRoles } from './auth.ts'
+import { creerGestionnaireAuth, recalculerRoles, USAGE_SECRET_DISCORD } from './auth.ts'
+import { chiffrer } from './crypto.ts'
+import { modeSecoursActif } from './setup.ts'
 import {
   appTest,
   authSimulee,
@@ -804,5 +806,81 @@ describe('AUTH-1 — un rôle retiré ne reste pas actif', () => {
     expect(corps.code).toBe('admin_from_env')
     expect(corps.error).toContain('ADMIN_DISCORD_IDS')
     expect((await db.user.findUniqueOrThrow({ where: { id: 'u2' } })).role).toBe('ADMIN')
+  })
+})
+
+describe('SEC-1 — secret Discord indéchiffrable (AUTH_SECRET changé, secrets.json perdu) : mode secours', () => {
+  const CODE_SECOURS = 'WXYZ-2345'
+  const NOUVEAUX = { ...SECRETS_TEST, authSecret: 'rotation-'.padEnd(48, 'y') }
+  const ancienSecret = () => chiffrer('a'.repeat(32), SECRETS_TEST.authSecret, USAGE_SECRET_DISCORD)
+
+  async function installe(secretDiscord: string | null = ancienSecret()) {
+    await creerUtilisateur(db, 1, 'OWNER')
+    await ecrireReglage(db, CLES.setupOwner, 'u1')
+    await ecrireReglage(db, CLES.siteUrl, 'http://localhost')
+    await ecrireReglage(db, CLES.discordClientId, idDiscord(70))
+    if (secretDiscord) await ecrireReglage(db, CLES.discordClientSecret, secretDiscord)
+  }
+
+  function appSecours(env = envTest(), secrets = NOUVEAUX) {
+    const auth = creerGestionnaireAuth(db, env, secrets)
+    return { auth, app: creerApp({ db, env, secrets, auth, sources: sourcesTest(), dossierStatique: null, dev: false, codeSecours: CODE_SECOURS }) }
+  }
+  const poster = (app: ReturnType<typeof appSecours>['app'], chemin: string, corps: unknown, extra: Record<string, string> = {}, ip = '192.0.2.20') =>
+    app.request(chemin, { method: 'POST', headers: entetes(undefined, extra), body: JSON.stringify(corps) }, socket(ip))
+  const cookieDe = (res: Response) => (res.headers.get('set-cookie') ?? '').split(';')[0]!
+
+  it('rouvre seulement l’étape Discord, avec le code de secours ; se referme une fois le secret ressaisi', async () => {
+    await installe()
+    const { app, auth } = appSecours()
+    expect(await auth.identifiants()).toBeNull()
+    expect((await app.request('/setup', {}, socket('192.0.2.20'))).status).toBe(200)
+
+    // Le code d'installation ne sert plus ; le code de secours, oui.
+    expect((await poster(app, '/api/setup/code', { code: 'ABCD-EFGH' })).status).toBe(403)
+    const code = await poster(app, '/api/setup/code', { code: CODE_SECOURS.toLowerCase() })
+    expect(code.status).toBe(200)
+    const cookie = cookieDe(code)
+    expect(await lireReglageTexte(db, CLES.siteUrl)).toBe('http://localhost')
+
+    // Ni premier propriétaire ni adresse : seule l'étape Discord est rouverte.
+    expect((await poster(app, '/api/setup/claim', {}, { cookie })).status).toBe(404)
+    expect((await poster(app, '/api/setup/discord', { clientId: idDiscord(71), clientSecret: 'b'.repeat(32) })).status).toBe(403)
+    const discord = await poster(app, '/api/setup/discord', { clientId: idDiscord(71), clientSecret: 'b'.repeat(32) }, { cookie })
+    expect(discord.status).toBe(200)
+    expect(await auth.identifiants()).toEqual({ clientId: idDiscord(71), clientSecret: 'b'.repeat(32), source: 'setup' })
+    const journal = await db.activityLog.findFirstOrThrow({ where: { entityId: 'discord' } })
+    expect(journal).toMatchObject({ actorLabel: 'secours' })
+
+    // Secret de nouveau déchiffrable : le mode est refermé.
+    expect((await app.request('/setup', {}, socket('192.0.2.20'))).status).toBe(404)
+    expect((await poster(app, '/api/setup/code', { code: CODE_SECOURS })).status).toBe(404)
+    expect((await poster(app, '/api/setup/discord', { clientId: idDiscord(72), clientSecret: 'c'.repeat(32) }, { cookie })).status).toBe(404)
+  })
+
+  it('essais du code de secours limités', async () => {
+    await installe()
+    const { app } = appSecours()
+    const statuts: number[] = []
+    for (let i = 0; i < 11; i++) statuts.push((await poster(app, '/api/setup/code', { code: 'MAUV-AISE' })).status)
+    expect(statuts.slice(0, 10).every((s) => s === 403)).toBe(true)
+    expect(statuts[10]).toBe(429)
+    expect((await poster(app, '/api/setup/code', { code: CODE_SECOURS })).status).toBe(429)
+  })
+
+  it('pas de mode secours si le secret se déchiffre, s’il est absent, ou si l’environnement fournit Discord', async () => {
+    await installe(chiffrer('a'.repeat(32), NOUVEAUX.authSecret, USAGE_SECRET_DISCORD))
+    expect((await appSecours().app.request('/setup')).status).toBe(404)
+    await db.setting.delete({ where: { key: CLES.discordClientSecret } })
+    expect((await appSecours().app.request('/setup')).status).toBe(404)
+    await ecrireReglage(db, CLES.discordClientSecret, ancienSecret())
+    expect((await appSecours(envTest({ DISCORD_CLIENT_ID: idDiscord(7), DISCORD_CLIENT_SECRET: 'c'.repeat(32) })).app.request('/setup')).status).toBe(404)
+    expect((await poster(appSecours(envTest({ DISCORD_CLIENT_ID: idDiscord(7), DISCORD_CLIENT_SECRET: 'c'.repeat(32) })).app, '/api/setup/code', { code: CODE_SECOURS })).status).toBe(404)
+  })
+
+  it('mode secours actif : modeSecoursActif le signale (journaux du démarrage)', async () => {
+    await installe()
+    expect(await modeSecoursActif(db, envTest(), creerGestionnaireAuth(db, envTest(), NOUVEAUX))).toBe(true)
+    expect(await modeSecoursActif(db, envTest(), creerGestionnaireAuth(db, envTest(), SECRETS_TEST))).toBe(false)
   })
 })

@@ -17,6 +17,8 @@ export interface AdminState {
   discordConfigured: boolean
   /** L'assistant /setup est encore ouvert (aucun propriétaire). */
   setupOpen: boolean
+  /** Mode secours ouvert (secret Discord indéchiffrable, cf. SetupState). */
+  discordSecours: boolean
   error: string | null
 }
 
@@ -33,8 +35,13 @@ export interface SetupState {
     fromEnv: boolean
     clientId: string | null
   }
-  /** Le code d'installation a été saisi dans ce navigateur. */
+  /** Le code d'installation (ou de secours) a été saisi dans ce navigateur. */
   codeVerified: boolean
+  /**
+   * Mode secours : installation terminée mais secret Discord indéchiffrable
+   * (AUTH_SECRET changé) ; seule l'étape « application Discord » est ouverte.
+   */
+  secours: boolean
   user: { name: string; image: string | null } | null
   /**
    * Qui peut devenir propriétaire : le premier connecté, un ID de

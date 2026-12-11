@@ -121,6 +121,14 @@ function Connexion({ state }: { state: AdminState }) {
             <a href="/setup" className="text-orange-400 hover:underline">
               Terminer l'installation
             </a>
+          ) : state.discordSecours ? (
+            <>
+              Le secret de l'application Discord ne peut plus être déchiffré (AUTH_SECRET a changé ?). Ouvrez le{' '}
+              <a href="/setup" className="text-orange-400 hover:underline">
+                mode secours
+              </a>{' '}
+              avec le code affiché dans les journaux du serveur, ou renseignez DISCORD_CLIENT_ID et DISCORD_CLIENT_SECRET.
+            </>
           ) : (
             'Renseignez DISCORD_CLIENT_ID et DISCORD_CLIENT_SECRET.'
           )}

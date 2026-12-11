@@ -7,7 +7,7 @@ import { serveStatic } from '@hono/node-server/serve-static'
 import { getConnInfo } from '@hono/node-server/conninfo'
 import type { Db } from './db.ts'
 import type { Env } from './env.ts'
-import type { Secrets } from './secrets.ts'
+import { genererCodeInstallation, type Secrets } from './secrets.ts'
 import { HttpError, exigerRole, memeOrigine, validerOuEchouer, type AppEnv, type UtilisateurSession } from './http.ts'
 import { LimiteurDebit } from './rate-limit.ts'
 import { resoudreSiteUrl } from './site-url.ts'
@@ -52,6 +52,8 @@ export interface DependancesApp {
   statutServeur?: FonctionStatutServeur
   /** Nombre de membres du Discord (tests : fonction simulée). */
   membresDiscord?: FonctionMembresDiscord
+  /** Code du mode secours (cf. setup.ts), affiché dans les journaux par main.ts ; tiré au hasard sinon. */
+  codeSecours?: string
 }
 
 const TAILLE_MAX_CORPS = 1024 * 1024
@@ -79,7 +81,7 @@ export function creerApp(d: DependancesApp): Hono<AppEnv> {
   const app = new Hono<AppEnv>()
   const limiteur = new LimiteurDebit()
   const adresse = creerAdresseSite(db, env)
-  const setup = creerSetup({ db, env, secrets: d.secrets, auth, limiteur, adresse })
+  const setup = creerSetup({ db, env, secrets: d.secrets, auth, limiteur, adresse, codeSecours: d.codeSecours ?? genererCodeInstallation() })
   const contenu = creerServiceContenu(db)
   const sessionTest = creerSessionTest(db, env)
   const dossierMedias = path.join(env.dataDir, 'uploads')
@@ -347,7 +349,8 @@ export function creerApp(d: DependancesApp): Hono<AppEnv> {
   const introuvable = (c: Context<AppEnv>) => page(c, '/404', { cache: true })
 
   app.get('/setup', async (c) => {
-    if (await setup.installationTerminee()) return introuvable(c)
+    // Après l'installation, l'assistant ne rouvre qu'en mode secours (étape Discord seule).
+    if ((await setup.installationTerminee()) && !(await setup.modeSecours())) return introuvable(c)
     return page(c, '/setup', { cache: false, setup: await setup.etat(c, messageErreur(c)) })
   })
 
@@ -357,6 +360,7 @@ export function creerApp(d: DependancesApp): Hono<AppEnv> {
       user: user ? { id: user.id, name: user.name, image: user.image, role: user.role } : null,
       discordConfigured: Boolean(await auth.identifiants()),
       setupOpen: !(await setup.installationTerminee()),
+      discordSecours: await setup.modeSecours(),
       error: messageErreur(c),
     }
   }
