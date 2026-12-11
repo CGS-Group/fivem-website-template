@@ -192,6 +192,8 @@ gh attestation verify oci://ghcr.io/cgs-group/fivem-website-template:latest \
   --signer-workflow CGS-Group/fivem-website-template/.github/workflows/release.yml
 ```
 
+Version 1.1.0 may have no attestation: its signature failed during an outage of the Sigstore transparency log. Use a later version if you require one.
+
 ## Backup and restore
 
 The `/data` volume holds **everything**: database (`app.db`), uploaded images (`uploads/`), generated secrets (`secrets.json`) and automatic backups (`backups/`). Back it up regularly, **off the server**, and keep backups private (`secrets.json` can sign sessions).

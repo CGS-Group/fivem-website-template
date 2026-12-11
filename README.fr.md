@@ -190,6 +190,8 @@ gh attestation verify oci://ghcr.io/cgs-group/fivem-website-template:latest \
   --signer-workflow CGS-Group/fivem-website-template/.github/workflows/release.yml
 ```
 
+La version 1.1.0 peut ne pas avoir d'attestation : sa signature a échoué pendant une panne du journal de transparence Sigstore. Prenez une version ultérieure si vous en exigez une.
+
 ## Sauvegarder et restaurer
 
 Le volume `/data` contient **tout** : la base (`app.db`), les images envoyées (`uploads/`), les secrets générés (`secrets.json`) et les sauvegardes automatiques (`backups/`). Sauvegardez-le régulièrement, **hors du serveur**, et gardez ces sauvegardes privées (`secrets.json` permet de signer des sessions).

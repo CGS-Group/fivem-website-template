@@ -1,9 +1,19 @@
 // Cas d'essai de lib.mjs : recul de « latest » sur les étiquettes distantes,
-// et contrôle de l'environnement « release » (réponses d'API simulées).
+// contrôle de l'environnement « release » (réponses d'API simulées),
+// annotations reproductibles de l'index et garde-fou d'une version publiée.
 //   node --test tools/release/*.test.mjs
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { Refus, etiquettesLsRemote, refuserSiPlusRecente, evaluerEnvironnement } from './lib.mjs'
+import {
+  Erreur,
+  Refus,
+  annotationsIndex,
+  deciderPublication,
+  etiquettesLsRemote,
+  evaluerEnvironnement,
+  lireInspection,
+  refuserSiPlusRecente,
+} from './lib.mjs'
 
 const LS_REMOTE = [
   `${'a'.repeat(40)}\trefs/tags/v1.0.0`,
@@ -63,4 +73,81 @@ test('erreur d\'API (403, 500) ou réponse illisible : refus', () => {
   assert.throws(() => evaluerEnvironnement(403, '{}'), /HTTP 403/)
   assert.throws(() => evaluerEnvironnement(500, ''), /HTTP 500/)
   assert.throws(() => evaluerEnvironnement(200, '<html>'), /illisible/)
+})
+
+const ENTREE = {
+  version: '1.2.3',
+  revision: '0d4e0521efdaf1c9989f3753412696f87ac03070',
+  dateCommit: 1765454400,
+  serveur: 'https://github.com',
+  depot: 'CGS-Group/fivem-website-template',
+}
+
+test('annotations : « created » = date du commit en UTC, triées, préfixe index:', () => {
+  const a = annotationsIndex(ENTREE)
+  assert.deepEqual(a, [
+    'index:org.opencontainers.image.created=2025-12-11T12:00:00.000Z',
+    'index:org.opencontainers.image.description=Ready-to-use website for your FiveM server: server-rendered public site, built-in admin panel, Discord login, one Docker container with zero required config.',
+    'index:org.opencontainers.image.licenses=NOASSERTION',
+    'index:org.opencontainers.image.revision=0d4e0521efdaf1c9989f3753412696f87ac03070',
+    'index:org.opencontainers.image.source=https://github.com/CGS-Group/fivem-website-template',
+    'index:org.opencontainers.image.title=fivem-website-template',
+    'index:org.opencontainers.image.url=https://github.com/CGS-Group/fivem-website-template',
+    'index:org.opencontainers.image.version=1.2.3',
+  ])
+})
+
+test('annotations : indépendantes de l\'heure d\'exécution (reproductibles)', () => {
+  const premiere = annotationsIndex(ENTREE)
+  const DateReelle = globalThis.Date
+  try {
+    // Horloge décalée d'un jour : seule la date du commit compte.
+    globalThis.Date = class extends DateReelle {
+      constructor(...args) {
+        super(...(args.length ? args : [DateReelle.now() + 86400000]))
+      }
+    }
+    assert.deepEqual(annotationsIndex(ENTREE), premiere)
+  } finally {
+    globalThis.Date = DateReelle
+  }
+})
+
+test('annotations : préversion acceptée, entrées invalides refusées', () => {
+  assert.ok(annotationsIndex({ ...ENTREE, version: '1.2.0-rc.1' }).includes('index:org.opencontainers.image.version=1.2.0-rc.1'))
+  for (const mauvais of [
+    { version: 'v1.2.3' },
+    { version: '1.2' },
+    { revision: 'abc' },
+    { dateCommit: -1 },
+    { dateCommit: 1.5 },
+    { dateCommit: '1765454400' },
+    { serveur: 'http://github.com' },
+    { serveur: 'https://github.com/' },
+    { depot: 'pas-de-proprietaire' },
+    { depot: 'a/b\nindex:x=y' },
+  ]) {
+    assert.throws(() => annotationsIndex({ ...ENTREE, ...mauvais }), Erreur, JSON.stringify(mauvais))
+  }
+})
+
+const D1 = `sha256:${'1'.repeat(64)}`
+const D2 = `sha256:${'2'.repeat(64)}`
+
+test('inspection du registre : empreinte existante, absente, ou erreur', () => {
+  assert.equal(lireInspection({ statut: 0, sortie: JSON.stringify({ digest: D1, manifests: [] }), erreur: '' }), D1)
+  assert.equal(lireInspection({ statut: 1, sortie: '', erreur: 'ERROR: ghcr.io/o/i:1.2.3: not found\n' }), null)
+  assert.equal(lireInspection({ statut: 1, sortie: '', erreur: 'ERROR: MANIFEST_UNKNOWN: manifest unknown' }), null)
+  assert.throws(() => lireInspection({ statut: 1, sortie: '', erreur: 'ERROR: unauthorized: authentication required' }), Erreur)
+  assert.throws(() => lireInspection({ statut: 1, sortie: '', erreur: 'dial tcp: i/o timeout' }), Erreur)
+  assert.throws(() => lireInspection({ statut: null, sortie: '', erreur: '' }), Erreur)
+  assert.throws(() => lireInspection({ statut: 0, sortie: 'pas du json', erreur: '' }), Erreur)
+  assert.throws(() => lireInspection({ statut: 0, sortie: JSON.stringify({ digest: 'sha256:court' }), erreur: '' }), Erreur)
+})
+
+test('garde-fou : nouvelle version, même contenu (relance), contenu différent (refus)', () => {
+  assert.equal(deciderPublication(D1, null), 'nouvelle')
+  assert.equal(deciderPublication(D1, D1), 'identique')
+  assert.throws(() => deciderPublication(D1, D2), (e) => e instanceof Refus && /Re-run failed jobs/.test(e.message))
+  assert.throws(() => deciderPublication('sha256:court', null), Erreur)
 })
