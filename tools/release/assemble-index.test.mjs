@@ -181,3 +181,18 @@ test('étiquette de version absente des étiquettes calculées : rien n\'est fai
   assert.notEqual(r.code, 0)
   assert.deepEqual(r.journal, [])
 })
+
+// Le job « docker » de ci.yml exerce le refus contre un vrai registre : il
+// doit vérifier la cause de l'échec (code 1 et message du garde-fou), pas
+// seulement l'échec.
+test('CI : le cas « contenu différent » vérifie le code et le message du refus', () => {
+  const ci = readFileSync(join(ICI, '..', '..', '.github', 'workflows', 'ci.yml'), 'utf8')
+  const etape = ci.slice(ci.indexOf('# 3. The version tag already points to another content'), ci.indexOf('Reproducible index: $d1'))
+  assert.match(etape, /\[ "\$code" -eq 1 \]/)
+  const m = etape.match(/grep -qF '([^']+)'/)
+  assert.ok(m, 'message attendu absent du test de la CI')
+  assert.ok(readFileSync(join(ICI, 'lib.mjs'), 'utf8').includes(m[1]), `« ${m[1]} » n'est pas le message de lib.mjs`)
+  const r = lancer({ extra: { FAKE_EXISTING: AUTRE } })
+  assert.equal(r.code, 1)
+  assert.ok(r.out.includes(m[1]), r.out)
+})

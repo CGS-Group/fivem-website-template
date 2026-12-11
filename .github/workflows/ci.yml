@@ -241,9 +241,17 @@ jobs:
           docker buildx imagetools create -t "$IMAGE:$VERSION" --annotation "index:org.example.other=1" "$IMAGE@$SOURCE"
           other="$(digest_of "$IMAGE:$VERSION")"
           [ "$other" != "$d1" ]
-          if GITHUB_OUTPUT=/dev/null bash tools/release/assemble-index.sh; then
+          # It must fail for that reason (code 1, message of the guard), not
+          # for another error.
+          code=0
+          out="$(GITHUB_OUTPUT=/dev/null bash tools/release/assemble-index.sh 2>&1)" || code=$?
+          printf '%s\n' "$out"
+          if [ "$code" -eq 0 ]; then
             echo "::error::a version tag pointing to another content was overwritten"; exit 1
           fi
+          [ "$code" -eq 1 ] || { echo "::error::unexpected exit code $code (1 expected: refusal of the guard)"; exit 1; }
+          grep -qF 'est déjà publiée avec un autre contenu' <<< "$out" \
+            || { echo "::error::the release failed, but not because the version tag points to another content"; exit 1; }
           [ "$(digest_of "$IMAGE:$VERSION")" = "$other" ]
           echo "Reproducible index: $d1; a different existing content is refused."
       - name: Start with a named volume and zero variables
