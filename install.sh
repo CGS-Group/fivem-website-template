@@ -9,8 +9,8 @@
 #   2. asks for your domain (or takes it as the first argument);
 #   3. writes /opt/fivem-website-template/docker-compose.yml (site + Caddy,
 #      automatic HTTPS) and its .env file (variables you add to .env are kept
-#      and passed to the site; a docker-compose.yml you changed by hand is
-#      backed up before being rewritten);
+#      and passed to the site; an existing docker-compose.yml that differs
+#      is kept as a copy before being rewritten);
 #   4. pulls the images, starts everything and prints the setup code.
 #
 # Before running it, point your domain's DNS record (A, and AAAA if you have
@@ -120,12 +120,13 @@ printf 'DOMAIN=%s\nIMAGE=%s\n' "$DOMAIN" "$IMAGE" >>.env
 
 # Same services as docker-compose.caddy.yml in the repository, plus env_file:
 # the variables of .env reach the site. Written to a temporary file first; an
-# existing docker-compose.yml that differs (changed by hand) is kept as a
-# timestamped copy before being replaced.
+# existing docker-compose.yml that differs (changed by hand, or written by an
+# older version of this script) is kept as a timestamped copy (600) before
+# being replaced.
 compose_tmp="$(mktemp docker-compose.yml.XXXXXX)"
 cat >"$compose_tmp" <<'YAML'
 # FiveM Website Template with Caddy (automatic HTTPS). Written by install.sh:
-# running it again rewrites this file (a changed copy is backed up first).
+# running it again rewrites this file (a differing copy is kept first).
 # Add your own variables to the .env file next to this one, not here: the
 # site receives them (env_file), then run docker compose up -d.
 #
@@ -167,8 +168,10 @@ chmod 644 "$compose_tmp"
 if [ -f docker-compose.yml ] && ! cmp -s "$compose_tmp" docker-compose.yml; then
   backup="docker-compose.yml.bak-$(date +%Y%m%d-%H%M%S)"
   cp -p docker-compose.yml "$backup"
-  warn "docker-compose.yml differed from the generated file (changed by hand?): previous version kept as $INSTALL_DIR/$backup."
-  warn "Put your own variables in $INSTALL_DIR/.env: they are kept and passed to the site."
+  # It may hold secrets added to its environment: block.
+  chmod 600 "$backup"
+  warn "The existing docker-compose.yml differs from the new one: copy kept in $INSTALL_DIR/$backup."
+  warn "Variables of its environment: block are NOT carried over: copy the ones you added into $INSTALL_DIR/.env (NAME=value), then run: docker compose up -d"
 fi
 mv -f "$compose_tmp" docker-compose.yml
 

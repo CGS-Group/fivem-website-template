@@ -21,7 +21,7 @@ sudo bash install.sh jouer.mon-serveur.fr
 Sans argument, le script demande le domaine. Il :
 
 1. installe Docker avec le script officiel (`get.docker.com`) s'il manque ;
-2. écrit `/opt/fivem-website-template/docker-compose.yml` (site + Caddy) et `.env` (`DOMAIN=…`) ; si `docker-compose.yml` a été modifié à la main, l'ancienne version est gardée sous `docker-compose.yml.bak-<date>` ;
+2. écrit `/opt/fivem-website-template/docker-compose.yml` (site + Caddy) et `.env` (`DOMAIN=…`) ; si un `docker-compose.yml` existant diffère (modifié à la main ou écrit par une version précédente), il est gardé sous `docker-compose.yml.bak-<date>` : les variables de son bloc `environment:` ne sont pas reprises, recopiez-les dans `.env` ;
 3. ouvre les ports 80/443 si `ufw` est actif ;
 4. télécharge les images, les démarre et affiche l'adresse et le **code d'installation**.
 
