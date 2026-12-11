@@ -1633,6 +1633,56 @@ describe('Lot D — voisins des lots précédents', () => {
     expect(umask).toBeLessThan(source.indexOf('appliquerMigrations('))
   })
 
+  // Effet réel : un serveur lancé sous umask 022 (fichiers 644 par défaut) ne
+  // crée que des fichiers lisibles par son seul propriétaire.
+  it.skipIf(process.platform === 'win32')(
+    'umask 077 effectif : un fichier créé par le serveur démarré n’est lisible que par son propriétaire',
+    async () => {
+      const { execFileSync } = await import('node:child_process')
+      const racine = path.resolve(import.meta.dirname, '..')
+      const dossier = fs.mkdtempSync(path.join(os.tmpdir(), 'fwt-umask-'))
+      try {
+        const script = path.join(dossier, 'demarrer.mts')
+        fs.writeFileSync(
+          script,
+          `import fs from 'node:fs'
+import path from 'node:path'
+import { demarrer } from ${JSON.stringify(path.join(racine, 'server', 'main.ts'))}
+const serveur = await demarrer({
+  racine: ${JSON.stringify(racine)},
+  dev: false,
+  sources: async () => ({ sources: { gabarit: async () => '', rendu: async () => async () => ({ html: '', status: 200 }) } }),
+  dossierStatique: null,
+})
+// Comme un envoi d'image (medias.ts) : dossier et fichier créés sans mode explicite.
+const envois = path.join(process.env.DATA_DIR, 'uploads')
+fs.mkdirSync(envois, { recursive: true })
+fs.writeFileSync(path.join(envois, 'image.webp'), 'x')
+const mode = (p) => (fs.statSync(p).mode & 0o777).toString(8)
+console.log('MODES ' + JSON.stringify({ fichier: mode(path.join(envois, 'image.webp')), dossier: mode(envois) }))
+serveur.close()
+process.exit(0)
+`,
+        )
+        const env: NodeJS.ProcessEnv = { PATH: process.env.PATH, HOME: process.env.HOME, DATA_DIR: path.join(dossier, 'data'), PORT: '0', HOST: '127.0.0.1' }
+        // Dossier courant vide : un .env de développement n'est pas lu.
+        const tsx = import.meta.resolve('tsx')
+        const sortie = execFileSync('/bin/sh', ['-c', 'umask 022 && exec "$0" --import "$1" "$2"', process.execPath, tsx, script], {
+          cwd: dossier,
+          env,
+          encoding: 'utf8',
+          timeout: 60_000,
+        })
+        const ligne = sortie.split('\n').find((l) => l.startsWith('MODES '))
+        expect(ligne, sortie).toBeDefined()
+        expect(JSON.parse(ligne!.slice('MODES '.length))).toEqual({ fichier: '600', dossier: '700' })
+      } finally {
+        fs.rmSync(dossier, { recursive: true, force: true })
+      }
+    },
+    90_000,
+  )
+
   it('la purge quotidienne supprime aussi les vérifications better-auth expirées', async () => {
     const dans = (ms: number) => new Date(Date.now() + ms)
     await db.verification.create({ data: { id: 'v-vieille', identifier: 'etat-oauth', value: 'x', expiresAt: dans(-1000) } })
