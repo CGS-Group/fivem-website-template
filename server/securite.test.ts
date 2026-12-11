@@ -35,7 +35,7 @@ import type { Contenus } from '../src/content/schemas.ts'
 import zlib from 'node:zlib'
 import { ATTENTES_MAX_IMAGES, FileTraitements, traiterImage } from './medias.ts'
 import { cleAdresseIp, LimiteurDebit } from './rate-limit.ts'
-import { chargerSecrets } from './secrets.ts'
+import { chargerSecrets, secretTrivial } from './secrets.ts'
 import { avertirSecretNeuf } from './setup.ts'
 import { resserrerDroits } from './migrate.ts'
 import { planifierPurgeSessions, purgerSessionsExpirees } from './auth.ts'
@@ -1607,6 +1607,9 @@ describe('SEC-6 — AUTH_SECRET trivial : avertissement fort, démarrage mainten
     ['trop court (moins de 32 caractères)', 'k3J9xQ2mP7vR4tY8'],
     ['valeur d’exemple', 'my-super-secret-key-for-production-2026'],
     ['valeur d’exemple (change me)', 'Change_Me_Before_Deploying_The_Site!'],
+    ['valeur d’exemple (dev-secret, do-not-use)', 'dev-secret-do-not-use-in-production-0001'],
+    ['valeur d’exemple (test-secret répété)', 'test-secret-test-secret-test-secret!'],
+    ['blocs d’un même caractère répété', 'aaaabbbbccccddddeeeeffff00001111'],
   ])('%s : avertit sans écrire le secret, et démarre', (_nom, secret) => {
     const { s, messages } = charger(secret)
     expect(s.authSecret).toBe(secret)
@@ -1628,6 +1631,21 @@ describe('SEC-6 — AUTH_SECRET trivial : avertissement fort, démarrage mainten
   ])('secret aléatoire (%s) : aucun avertissement', (_nom, secret) => {
     const { messages } = charger(secret)
     expect(messages.filter((m) => m.includes('AUTH_SECRET'))).toEqual([])
+  })
+
+  it('aucun faux positif sur des tirages aléatoires (base64, hex, base64url, chiffres)', () => {
+    const tirages: [string, () => string][] = [
+      ['base64', () => randomBytes(32).toString('base64')],
+      ['hex', () => randomBytes(32).toString('hex')],
+      ['base64url', () => randomBytes(36).toString('base64url')],
+      ['32 chiffres', () => Array.from(randomBytes(32), (o) => String(o % 10)).join('')],
+    ]
+    for (const [nom, tirer] of tirages) {
+      for (let i = 0; i < 2000; i++) {
+        const secret = tirer()
+        expect(secretTrivial(secret), `${nom} : ${secret}`).toBe(false)
+      }
+    }
   })
 })
 

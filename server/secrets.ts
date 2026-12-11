@@ -85,18 +85,23 @@ function verifierPermissions(fichier: string, avertir: (m: string) => void): voi
 }
 
 /** Mots des valeurs d'exemple (comparés en minuscules, sans séparateurs). */
-const MOTS_EXEMPLE = ['changeme', 'changethis', 'replaceme', 'yoursecret', 'mysecret', 'supersecret', 'secretkey', 'password', 'example', 'placeholder']
+const MOTS_EXEMPLE = [
+  'changeme', 'changethis', 'changeit', 'replaceme', 'yoursecret', 'mysecret', 'supersecret', 'secretkey',
+  'devsecret', 'testsecret', 'donotuse', 'insecure', 'password', 'example', 'placeholder',
+]
 
 /**
- * Vrai si un secret fourni par l'environnement est trivial : trop court (moins
- * de 32 caractères), moins de 4 caractères distincts (un seul caractère
- * répété…), motif court répété, suite de caractères (abcd…, 1234…) ou valeur
- * d'exemple (change-me, my-secret…). Les valeurs aléatoires usuelles (openssl
- * rand -base64 32 ou -hex 32, chiffres aléatoires) ne le sont jamais. Sert
+ * Vrai si un AUTH_SECRET fourni par l'environnement, assez long pour être
+ * accepté (32 caractères au moins, cf. env.ts), est trivial : moins de 4
+ * caractères distincts, motif court répété, suite de caractères (abcd…,
+ * 1234…), blocs d'un même caractère répété (aaaabbbb…) ou valeur d'exemple
+ * (change-me, dev-secret…). Les valeurs aléatoires usuelles (openssl rand
+ * -base64 32 ou -hex 32, chiffres aléatoires) ne le sont jamais. Sert
  * seulement à avertir (cf. SEC-6) : le démarrage n'est pas refusé.
  */
 export function secretTrivial(secret: string): boolean {
   const n = secret.length
+  // Défense en profondeur : env.ts refuse déjà le démarrage sous 32 caractères.
   if (n < 32) return true
   if (new Set(secret).size < 4) return true
   for (let p = 1; p <= Math.min(16, Math.floor(n / 2)); p++) {
@@ -105,8 +110,14 @@ export function secretTrivial(secret: string): boolean {
     if (repete) return true
   }
   let suites = 0
-  for (let i = 1; i < n; i++) if (Math.abs(secret.charCodeAt(i) - secret.charCodeAt(i - 1)) === 1) suites++
+  let blocs = 1
+  for (let i = 1; i < n; i++) {
+    if (Math.abs(secret.charCodeAt(i) - secret.charCodeAt(i - 1)) === 1) suites++
+    if (secret[i] !== secret[i - 1]) blocs++
+  }
   if (suites > (n - 1) / 2) return true
+  // Blocs de 3 caractères identiques ou plus en moyenne (aléatoire : à peine plus de 1).
+  if (blocs * 3 <= n) return true
   const compact = secret.toLowerCase().replace(/[^a-z0-9]/g, '')
   return MOTS_EXEMPLE.some((mot) => compact.includes(mot))
 }
@@ -136,7 +147,7 @@ export function chargerSecrets(
     // Secret devinable : avertissement à chaque démarrage, jamais le secret lui-même.
     if (secretTrivial(envAuthSecret)) {
       avertir(
-        'ATTENTION : AUTH_SECRET (environnement) semble trivial (trop court, peu de caractères distincts, motif répété, suite ou valeur d\'exemple) : un secret devinable permet de forger des sessions et de déchiffrer le secret Discord enregistré. Remplacez-le par une valeur aléatoire, par exemple la sortie de « openssl rand -base64 32 » (toutes les sessions seront fermées et le secret Discord sera à ressaisir dans /setup : cf. SECURITY.md).',
+        'ATTENTION : AUTH_SECRET (environnement) semble trivial (peu de caractères distincts, motif répété, suite, blocs répétés ou valeur d\'exemple) : un secret devinable permet de forger des sessions et de déchiffrer le secret Discord enregistré. Remplacez-le par une valeur aléatoire, par exemple la sortie de « openssl rand -base64 32 » (toutes les sessions seront fermées et le secret Discord sera à ressaisir dans /setup : cf. SECURITY.md).',
       )
     }
     // Rien n'est supprimé : un ancien secret resté dans le fichier est
