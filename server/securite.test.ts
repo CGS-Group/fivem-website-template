@@ -1718,7 +1718,7 @@ process.exit(0)
       fs.writeFileSync(path.join(dossier, 'assets', 'app.js.zst'), 'asset-zst')
       for (const chemin of ['/index.html.zst', '/app.js.zst', '/APP.JS.ZST', '/assets/app.js.zst']) {
         // Même quand le navigateur annonce zstd.
-        for (const entetes of [{}, { 'Accept-Encoding': 'zstd, br, gzip' }]) {
+        for (const entetes of [{}, { 'Accept-Encoding': 'zstd, br, gzip' }] as Record<string, string>[]) {
           const texte = await (await app.request(chemin, { headers: entetes })).text()
           expect(texte, `${chemin} ${JSON.stringify(entetes)}`).not.toMatch(/-zst$/)
         }
