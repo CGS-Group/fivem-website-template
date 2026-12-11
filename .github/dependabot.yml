@@ -28,8 +28,12 @@ updates:
         patterns: ['*']
         update-types: [major]
 
+  # The project's Dockerfile, and the build tools pinned in .github/buildkit
+  # (BuildKit, Dockerfile frontend, SBOM scanner).
   - package-ecosystem: docker
-    directory: /
+    directories:
+      - /
+      - /.github/buildkit
     schedule:
       interval: weekly
     # Docker tags: no major/minor distinction for the cooldown.
@@ -43,8 +47,12 @@ updates:
       docker:
         patterns: ['*']
 
+  # Workflows and the local composite actions they use.
   - package-ecosystem: github-actions
-    directory: /
+    directories:
+      - /
+      - /.github/actions/setup-builder
+      - /.github/actions/build-image
     schedule:
       interval: weekly
     # GitHub Actions: no major/minor distinction for the cooldown.

@@ -1,0 +1,37 @@
+# Prépare buildx avec les images de build épinglées par empreinte dans
+# .github/buildkit/Dockerfile (moteur BuildKit, interpréteur du Dockerfile,
+# générateur de SBOM). Utilisée par la CI et par la publication : les deux
+# construisent avec exactement les mêmes outils. Nécessite un checkout.
+name: setup-builder
+description: Buildx with the pinned BuildKit engine, Dockerfile frontend and SBOM scanner
+outputs:
+  frontend:
+    description: Pinned Dockerfile frontend (pass it as the BUILDKIT_SYNTAX build argument)
+    value: ${{ steps.pins.outputs.frontend }}
+  sbom-scanner:
+    description: Pinned SBOM generator image
+    value: ${{ steps.pins.outputs.sbom-scanner }}
+runs:
+  using: composite
+  steps:
+    - name: Read the pinned build images
+      id: pins
+      shell: bash
+      run: |
+        set -euo pipefail
+        pins="$GITHUB_WORKSPACE/.github/buildkit/Dockerfile"
+        lire() {
+          ref="$(awk -v nom="$1" 'toupper($1) == "FROM" && tolower($3) == "as" && $4 == nom { print $2 }' "$pins")"
+          if ! printf '%s' "$ref" | grep -Eqx '[a-z0-9]+([._/-][a-z0-9]+)*:[A-Za-z0-9._-]+@sha256:[0-9a-f]{64}'; then
+            echo "::error file=.github/buildkit/Dockerfile::image « $1 » absente, en double ou non épinglée par empreinte sha256"
+            exit 1
+          fi
+          echo "$1=$ref" >> "$GITHUB_OUTPUT"
+          echo "$1 : $ref"
+        }
+        lire buildkit
+        lire frontend
+        lire sbom-scanner
+    - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      with:
+        driver-opts: image=${{ steps.pins.outputs.buildkit }}
