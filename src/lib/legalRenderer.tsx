@@ -1,6 +1,7 @@
 import { Fragment, type ReactNode } from 'react'
 import { Link } from 'react-router'
 import type { Reglages } from '../content/schemas'
+import { lienSur } from './liens'
 
 /**
  * Rendu des pages légales (documents Tiptap édités dans l'administration)
@@ -32,19 +33,6 @@ export function variablesLegales(r: Reglages): VariablesLegales {
 
 export function remplacerVariables(texte: string, variables: VariablesLegales): string {
   return texte.replace(/\{\{([a-z_]+)\}\}/g, (tout, nom: string) => (Object.hasOwn(variables, nom) ? variables[nom] : tout))
-}
-
-/** Lien sûr (http(s), mailto, chemin interne, ancre), sans normalisation ; null sinon. */
-function lienSur(brut: unknown): string | null {
-  if (typeof brut !== 'string') return null
-  const v = brut.trim()
-  if (!v || v.length > 2048) return null
-  if (/^[/#?]/.test(v)) return v.startsWith('//') ? null : v
-  try {
-    return ['http:', 'https:', 'mailto:'].includes(new URL(v).protocol) ? v : null
-  } catch {
-    return null
-  }
 }
 
 const CLASSE_LIEN = 'text-crimson hover:text-crimson/80 transition-colors'

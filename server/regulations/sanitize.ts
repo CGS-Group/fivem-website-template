@@ -7,6 +7,8 @@
 //   - « legal » (src/lib/legalRenderer.tsx) : texte simple, avec les variantes
 //     de paragraphe et de liste et les variables {{…}} dans les liens.
 
+import { lienSur } from '../../src/lib/liens.ts'
+
 type Brut = Record<string, unknown>
 export type NoeudPropre = {
   type: string
@@ -53,19 +55,12 @@ const NOEUDS_SIMPLES = new Set([
 
 const estObjet = (v: unknown): v is Brut => typeof v === 'object' && v !== null && !Array.isArray(v)
 
-/** Lien sûr : http(s), mailto, ou relatif interne (/, #, ?). null sinon. */
+/**
+ * Lien sûr : http(s) ou mailto (normalisé), ou relatif interne (/, #, ?) qui
+ * reste sur le site. null sinon. Règle commune avec le rendu : src/lib/liens.ts.
+ */
 export function assainirHref(brut: unknown): string | null {
-  if (typeof brut !== 'string') return null
-  const v = brut.trim()
-  if (!v || v.length > 2048) return null
-  if (/^[/#?]/.test(v) && !v.startsWith('//')) return v
-  let url: URL
-  try {
-    url = new URL(v)
-  } catch {
-    return null
-  }
-  return ['http:', 'https:', 'mailto:'].includes(url.protocol) ? url.toString() : null
+  return lienSur(brut, { normaliser: true })
 }
 
 /** Source d'iframe sûre : HTTPS sur un hôte autorisé. null sinon. */
