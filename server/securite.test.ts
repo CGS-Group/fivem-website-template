@@ -797,6 +797,26 @@ describe('AUTH-1 — un rôle retiré ne reste pas actif', () => {
     expect(await db.session.count({ where: { userId: 'u2' } })).toBe(0)
   })
 
+  it('d) un ADMIN ne peut pas retirer un rôle venu des rôles Discord : erreur claire, pas de succès sans effet', async () => {
+    const ROLE_EDITEUR = idDiscord(52)
+    const env = envTest({ ...serveur, DISCORD_EDITOR_ROLE_ID: ROLE_EDITEUR })
+    await creerUtilisateur(db, 1, 'OWNER')
+    await creerUtilisateur(db, 3, 'ADMIN')
+    await compte(2, 'EDITOR', [ROLE_EDITEUR])
+    const app = appTest(db, env)
+    const res = await app.request('/api/admin/utilisateurs/u2/role', { method: 'PATCH', headers: entetes('u3'), body: JSON.stringify({ role: null }) })
+    expect(res.status).toBe(409)
+    const corps = await res.json()
+    expect(corps.code).toBe('role_from_discord')
+    expect(corps.error).toMatch(/propriétaire/)
+    expect(corps.error).toMatch(/Discord/)
+    expect((await db.user.findUniqueOrThrow({ where: { id: 'u2' } })).role).toBe('EDITOR')
+    expect((await db.account.findUniqueOrThrow({ where: { id: 'a2' } })).discordRoles).not.toBeNull()
+    // Le propriétaire, lui, le peut.
+    const owner = await app.request('/api/admin/utilisateurs/u2/role', { method: 'PATCH', headers: entetes('u1'), body: JSON.stringify({ role: null }) })
+    expect((await owner.json()).role).toBe('USER')
+  })
+
   it('d) compte listé dans ADMIN_DISCORD_IDS : rétrogradation refusée avec un message clair', async () => {
     const env = envTest({ ADMIN_DISCORD_IDS: idDiscord(2) })
     await creerUtilisateur(db, 1, 'OWNER')

@@ -5,8 +5,9 @@
 // Rétrogradation par un propriétaire : elle prend effet même si les rôles du
 // serveur Discord mémorisés à la dernière connexion donnaient plus (ils sont
 // effacés et seront relus à la prochaine connexion). Un compte listé dans
-// ADMIN_DISCORD_IDS ne se rétrograde qu'en le retirant de la variable. Quand le
-// rôle baisse, les sessions du compte sont fermées.
+// ADMIN_DISCORD_IDS ne se rétrograde qu'en le retirant de la variable. Pour un
+// autre acteur, une rétrogradation que ces rôles empêcheraient est refusée
+// (409). Quand le rôle baisse, les sessions du compte sont fermées.
 import { Hono } from 'hono'
 import { z } from 'zod'
 import type { Db } from '../db.ts'
@@ -104,6 +105,15 @@ export function routesUtilisateursAdmin(db: Db, env: Env) {
         nombreOwners: await tx.user.count({ where: { role: 'OWNER' } }),
       })
       if (refus) throw new HttpError(refus.status, refus.message, refus.status === 409 ? 'last_owner' : 'forbidden')
+      // Rétrogradation sans effet (rôle tenu des rôles du serveur Discord) par
+      // un non-propriétaire : refusée plutôt qu'un succès trompeur.
+      if (roleActeur !== 'OWNER' && rangInferieur(demande, resultat) && rangInferieur(demande, avant)) {
+        throw new HttpError(
+          409,
+          'Ce rôle vient des rôles du serveur Discord : seul un propriétaire peut le retirer ici ; sinon, retirez le rôle du membre sur Discord.',
+          'role_from_discord',
+        )
+      }
       await tx.user.update({ where: { id }, data: { manualRole: nouveau, role: resultat } })
       // Rôles du serveur Discord mémorisés : effacés, relus à la prochaine connexion.
       if (rolesDiscordEffaces) await tx.account.updateMany({ where: { userId: id, providerId: 'discord' }, data: { discordRoles: null } })
