@@ -18,6 +18,7 @@ import type { Env } from './env.ts'
 import type { AppEnv, UtilisateurSession } from './http.ts'
 import { estRole, normaliserRole } from './roles.ts'
 import { log } from './log.ts'
+import { cheminInterneSur } from '../src/lib/liens.ts'
 
 export const COOKIE_SESSION_TEST = 'fwt_test_session'
 
@@ -79,7 +80,7 @@ export function creerSessionTest(db: Db, env: Env) {
     jetons.set(jeton, id)
     setCookie(c, COOKIE_SESSION_TEST, jeton, { httpOnly: true, sameSite: 'Lax', path: '/' })
     const retour = c.req.query('retour') ?? '/admin'
-    return c.redirect(retour.startsWith('/') && !retour.startsWith('//') ? retour : '/admin')
+    return c.redirect(cheminInterneSur(retour) ? retour : '/admin')
   })
 
   return {

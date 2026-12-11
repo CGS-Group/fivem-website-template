@@ -559,3 +559,21 @@ describe('AUTH-2 — un ADMIN ne produit jamais un rôle effectif ADMIN', () => 
     expect((await db.user.findUniqueOrThrow({ where: { id: 'u9' } })).role).toBe('USER')
   })
 })
+
+describe('AUTH-4 — /api/auth/get-session n’est pas exposée', () => {
+  it('la route better-auth qui renvoie le jeton de session au JavaScript répond 404', async () => {
+    const env = envTest({ DISCORD_CLIENT_ID: idDiscord(7), DISCORD_CLIENT_SECRET: 'c'.repeat(32) })
+    const app = creerApp({ db, env, secrets: SECRETS_TEST, auth: creerGestionnaireAuth(db, env, SECRETS_TEST), sources: sourcesTest(), dossierStatique: null, dev: false })
+    const res = await app.request('/api/auth/get-session', {}, socket('192.0.2.10'))
+    expect(res.status).toBe(404)
+  })
+})
+
+describe('AUTH-5 — connexion simulée : pas de redirection vers un autre site', () => {
+  it.each(['/%5Cevil.example/', '/%09/evil.example/', '//evil.example/'])('retour=%s renvoie vers /admin', async (retour) => {
+    const app = appTest(db, envTest({ NODE_ENV: 'test', HOST: '127.0.0.1' }))
+    const res = await app.request(`/api/test/connexion?role=USER&retour=${retour}`, {}, socket('127.0.0.1'))
+    expect(res.status).toBe(302)
+    expect(res.headers.get('location')).toBe('/admin')
+  })
+})
