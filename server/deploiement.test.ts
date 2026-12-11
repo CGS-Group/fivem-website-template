@@ -75,6 +75,20 @@ describe('DEP-10 — durcissement des fichiers compose', () => {
     const site = service(FICHIERS[nom as keyof typeof FICHIERS](), 'site')
     expect(optionsDocker(site)).toEqual(optionsCi())
   })
+
+  // /tmp en mémoire : sans taille, il pourrait grossir jusqu'à la moitié de la
+  // RAM de l'hôte. Le serveur n'y écrit rien lui-même (envois traités en
+  // mémoire par sharp) : 64 Mo suffisent.
+  it.each(Object.keys(FICHIERS))('%s : /tmp en tmpfs de taille bornée (64 Mo)', (nom) => {
+    const site = service(FICHIERS[nom as keyof typeof FICHIERS](), 'site')
+    expect(liste(site, 'tmpfs')).toEqual(['/tmp:size=64m'])
+  })
+
+  it('la CI exerce /tmp borné, y compris dans le test de démarrage minimal', () => {
+    expect(optionsCi()).toContain('--tmpfs /tmp:size=64m')
+    const ci = lire('.github/workflows/ci.yml')
+    expect(ci.match(/--tmpfs \S+/g)?.every((o) => o === '--tmpfs /tmp:size=64m')).toBe(true)
+  })
 })
 
 describe('DEP-9 — image Caddy épinglée', () => {

@@ -286,7 +286,7 @@ jobs:
       # set, DAC_READ_SEARCH is not.
       - name: Hardened start (compose options)
         env:
-          HARDENING: --security-opt no-new-privileges:true --read-only --tmpfs /tmp --cap-drop ALL --cap-add CHOWN --cap-add DAC_OVERRIDE --cap-add FOWNER --cap-add SETUID --cap-add SETGID
+          HARDENING: --security-opt no-new-privileges:true --read-only --tmpfs /tmp:size=64m --cap-drop ALL --cap-add CHOWN --cap-add DAC_OVERRIDE --cap-add FOWNER --cap-add SETUID --cap-add SETGID
         run: |
           healthy() {
             for _ in $(seq 1 45); do
@@ -359,7 +359,7 @@ jobs:
           run_with() {
             args=""
             for cap in $1; do args="$args --cap-add $cap"; done
-            docker run --rm --security-opt no-new-privileges:true --read-only --tmpfs /tmp --cap-drop ALL $args -v fwt-min:/data fwt:ci true
+            docker run --rm --security-opt no-new-privileges:true --read-only --tmpfs /tmp:size=64m --cap-drop ALL $args -v fwt-min:/data fwt:ci true
           }
           prepare
           run_with "$CAPS"

@@ -123,7 +123,9 @@ puis reconstruction de sa propre image).
 - Les fichiers compose fournis (`docker-compose.yml`,
   `docker-compose.caddy.yml` et celui qu'écrit `install.sh`) durcissent le
   conteneur du site : `no-new-privileges`, système de fichiers racine en
-  lecture seule (seuls `/data` et un `/tmp` en mémoire sont inscriptibles),
+  lecture seule (seuls `/data` et un `/tmp` en mémoire de 64 Mo sont
+  inscriptibles : `DATA_DIR` et le fichier de `DATABASE_URL` doivent donc
+  rester sous `/data`),
   toutes les capacités retirées sauf les cinq dont le point d'entrée a besoin
   en root (`CHOWN`, `DAC_OVERRIDE`, `FOWNER`, `SETUID`, `SETGID`) ; le
   processus du serveur n'en a aucune. La CI démarre l'image avec exactement
