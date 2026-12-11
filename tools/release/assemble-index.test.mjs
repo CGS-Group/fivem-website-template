@@ -4,7 +4,7 @@
 // déjà publiée, reproductibilité. Le vrai assemblage contre un registre est
 // exercé par le job « docker » de ci.yml.
 //   node --test tools/release/*.test.mjs
-import { test, before } from 'node:test'
+import { test, before, after } from 'node:test'
 import assert from 'node:assert/strict'
 import { createHash } from 'node:crypto'
 import { execFileSync, spawnSync } from 'node:child_process'
@@ -59,6 +59,9 @@ before(() => {
   writeFileSync(join(bin, 'docker'), FAUX_DOCKER)
   chmodSync(join(bin, 'docker'), 0o755)
 })
+
+// Dépôt jetable, faux docker et essais : tout est supprimé à la fin.
+after(() => rmSync(racine, { recursive: true, force: true }))
 
 function lancer({ digests = [AMD, ARM], extra = {}, pushed = ATTENDUE } = {}) {
   const dossier = mkdtempSync(join(racine, 'essai-'))
