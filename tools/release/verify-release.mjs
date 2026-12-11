@@ -18,18 +18,7 @@
 
 import { execFileSync, spawnSync } from 'node:child_process'
 import { appendFileSync } from 'node:fs'
-
-const SEMVER =
-  /^v(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(?:-((?:0|[1-9]\d*|\d*[A-Za-z-][0-9A-Za-z-]*)(?:\.(?:0|[1-9]\d*|\d*[A-Za-z-][0-9A-Za-z-]*))*))?$/
-
-class Refus extends Error {}
-class Erreur extends Error {}
-
-// Les messages peuvent contenir l'étiquette (choisie par qui la pousse) :
-// échappée pour ne jamais former une commande de journal GitHub Actions.
-function echapper(texte) {
-  return String(texte).replace(/%/g, '%25').replace(/\r/g, '%0D').replace(/\n/g, '%0A')
-}
+import { Refus, Erreur, echapper, analyser, refuserSiPlusRecente } from './lib.mjs'
 
 function lireArguments(argv) {
   const options = { commit: 'HEAD', main: 'origin/main', repo: '.' }
@@ -53,16 +42,6 @@ function resoudre(repo, ref, nom) {
   const r = spawnSync('git', ['-C', repo, 'rev-parse', '--verify', '--quiet', `${ref}^{commit}`], { encoding: 'utf8' })
   if (r.status !== 0) throw new Erreur(`${nom} introuvable : ${ref}`)
   return r.stdout.trim()
-}
-
-function analyser(tag) {
-  const m = SEMVER.exec(tag)
-  if (!m) return null
-  return { major: Number(m[1]), minor: Number(m[2]), patch: Number(m[3]), prerelease: m[4] !== undefined }
-}
-
-function comparer(a, b) {
-  return a.major - b.major || a.minor - b.minor || a.patch - b.patch
 }
 
 function verifier({ tag, commit, main, repo }) {
@@ -95,19 +74,7 @@ function verifier({ tag, commit, main, repo }) {
     )
   }
 
-  if (!semver.prerelease) {
-    const plusRecentes = git(repo, ['tag', '--list', 'v*'])
-      .split('\n')
-      .filter((t) => t && t !== tag)
-      .map((t) => ({ t, v: analyser(t) }))
-      .filter(({ v }) => v && !v.prerelease && comparer(v, semver) > 0)
-      .sort((a, b) => comparer(b.v, a.v))
-    if (plusRecentes.length > 0) {
-      throw new Refus(
-        `la version ${plusRecentes[0].t} est déjà publiée et plus récente que ${tag} : « latest » reculerait.`,
-      )
-    }
-  }
+  refuserSiPlusRecente(tag, git(repo, ['tag', '--list', 'v*']).split('\n'))
 
   return { version, prerelease: semver.prerelease, sha }
 }

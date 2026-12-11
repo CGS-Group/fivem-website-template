@@ -53,8 +53,8 @@ jobs:
           cache: npm
       - run: npm ci --no-audit --no-fund
       - run: npm test
-      # Release guards (tools/release/verify-release.mjs), on a throwaway repository.
-      - run: node --test tools/release/verify-release.test.mjs
+      # Release guards (tools/release), on a throwaway repository and mocked API answers.
+      - run: node --test tools/release/*.test.mjs
 
   build:
     if: ${{ (!github.event.repository.private || contains(github.event.pull_request.labels.*.name, 'ci')) && (github.event.action != 'labeled' || github.event.label.name == 'ci') }}
