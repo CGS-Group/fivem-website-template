@@ -125,7 +125,9 @@ jobs:
           name: digests-${{ matrix.arch }}
           path: ${{ runner.temp }}/digests/*
           if-no-files-found: error
-          retention-days: 1
+          # "publier" downloads them after the approval, which may wait, and
+          # may be re-run later: kept a week.
+          retention-days: 7
 
   publier:
     name: Publish (after approval)
@@ -197,8 +199,10 @@ jobs:
     needs: publier
     runs-on: ubuntu-latest
     timeout-minutes: 20
+    # No checkout and no read of the repository: no contents permission.
+    # id-token and attestations sign and store the attestation; packages
+    # pushes it next to the image.
     permissions:
-      contents: read
       packages: write
       id-token: write
       attestations: write
