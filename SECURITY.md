@@ -28,7 +28,7 @@ This is a self-hosted template: each operator applies updates (`docker compose p
 ### HTTPS and public address
 
 - Always serve the site over **HTTPS**, behind a proxy (Caddy, Traefik, nginx…) that handles the certificate. `install.sh` and `docker-compose.caddy.yml` do it for you.
-- The public address of the site is **saved at install time**: the one you use for the `/setup` wizard (run it from your domain over HTTPS). From then on, canonical links, the sitemap, the Discord redirect URL and the origin check no longer use the `Host` header sent by the client. An ADMIN can change it in the settings; **`SITE_URL`** (e.g. `https://my-server.com`), when set, always wins.
+- The public address of the site is **saved at install time**: the one you use for the `/setup` wizard (run it from your domain over HTTPS). From then on, canonical links, the sitemap, the Discord redirect URL and the origin check no longer use the `Host` header sent by the client. Only the OWNER can save it again in the settings, and only as the address the admin panel is opened from (the origin of the request), so nobody can switch the site to an origin they control and lock the others out. To move to another domain, set **`SITE_URL`** (e.g. `https://my-server.com`), which always wins.
 - Over HTTPS, session cookies are `Secure` (`__Secure-` prefix), `HttpOnly` and `SameSite=Lax`, and HSTS is sent (`max-age=31536000`). Add `includeSubDomains` or `preload` in your proxy only if your whole domain is served over HTTPS.
 
 ### Proxy and `TRUST_PROXY`

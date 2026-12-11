@@ -22,7 +22,7 @@ beforeAll(async () => {
 afterAll(async () => fermer())
 
 // [méthode, chemin, rôle minimum]
-const ROUTES: [string, string, 'EDITOR' | 'ADMIN'][] = [
+const ROUTES: [string, string, 'EDITOR' | 'ADMIN' | 'OWNER'][] = [
   ['GET', '/api/admin/me', 'EDITOR'],
   ['GET', '/api/admin/regulations', 'EDITOR'],
   ['POST', '/api/admin/regulations/categories', 'EDITOR'],
@@ -53,7 +53,7 @@ const ROUTES: [string, string, 'EDITOR' | 'ADMIN'][] = [
   ['GET', '/api/admin/utilisateurs', 'ADMIN'],
   ['PATCH', '/api/admin/utilisateurs/x/role', 'ADMIN'],
   ['GET', '/api/admin/adresse', 'ADMIN'],
-  ['PUT', '/api/admin/adresse', 'ADMIN'],
+  ['PUT', '/api/admin/adresse', 'OWNER'],
 ]
 
 const requete = (methode: string, chemin: string, userId?: string, extra: Record<string, string> = {}) =>
@@ -72,12 +72,16 @@ describe('autorisation des routes /api/admin', () => {
     expect((await requete(m, chemin, 'u1')).status).toBe(403)
   })
 
-  it.each(ROUTES.filter(([, , r]) => r === 'ADMIN'))('%s %s : 403 pour un éditeur', async (m, chemin) => {
+  it.each(ROUTES.filter(([, , r]) => r !== 'EDITOR'))('%s %s : 403 pour un éditeur', async (m, chemin) => {
     expect((await requete(m, chemin, 'u2')).status).toBe(403)
   })
 
+  it.each(ROUTES.filter(([, , r]) => r === 'OWNER'))('%s %s : 403 pour un administrateur', async (m, chemin) => {
+    expect((await requete(m, chemin, 'u3')).status).toBe(403)
+  })
+
   it.each(ROUTES)('%s %s : accepté pour le rôle requis (ni 401 ni 403)', async (m, chemin, role) => {
-    const res = await requete(m, chemin, role === 'ADMIN' ? 'u3' : 'u2')
+    const res = await requete(m, chemin, { EDITOR: 'u2', ADMIN: 'u3', OWNER: 'u4' }[role])
     expect([401, 403]).not.toContain(res.status)
   })
 

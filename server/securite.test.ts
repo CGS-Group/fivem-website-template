@@ -17,7 +17,7 @@ import {
   SECRETS_TEST,
   sourcesTest,
 } from './test/outils.ts'
-import { CLES, ecrireReglage } from './settings.ts'
+import { CLES, ecrireReglage, lireReglageTexte } from './settings.ts'
 import { purgerCacheSsr, type SourcesRendu } from './ssr.ts'
 import { lienValide, ReglagesSchema } from '../src/content/schemas.ts'
 import { DEFAULTS } from '../src/content/defaults.ts'
@@ -629,5 +629,43 @@ describe('FIC-1 — règlement : une adresse inventée répond 404 sans remplir 
     await app.request('/')
     expect(compteur.get('/')).toBe(1)
     expect(compteur.get('/404')).toBe(1)
+  })
+})
+
+describe('AUTH-3 — adresse du site : propriétaire seul, et seulement l’adresse depuis laquelle il écrit', () => {
+  const modifier = (app: ReturnType<typeof appTest>, userId: string, siteUrl: string) =>
+    app.request('/api/admin/adresse', { method: 'PUT', headers: entetes(userId), body: JSON.stringify({ siteUrl }) })
+
+  it('un ADMIN ne peut pas changer l’adresse (403) ; le propriétaire garde la main', async () => {
+    await creerUtilisateur(db, 3, 'ADMIN')
+    await creerUtilisateur(db, 4, 'OWNER')
+    await ecrireReglage(db, CLES.setupOwner, 'u4')
+    await ecrireReglage(db, CLES.siteUrl, 'http://localhost')
+    const app = appTest(db)
+    expect((await modifier(app, 'u3', 'https://evil.example')).status).toBe(403)
+    expect((await modifier(app, 'u3', 'http://localhost')).status).toBe(403)
+    const res = await app.request('/api/admin/contenu/hero/brouillon', { method: 'DELETE', headers: entetes('u4') })
+    expect(res.status).not.toBe(403)
+  })
+
+  it('le propriétaire ne peut enregistrer qu’une adresse égale à l’origine de la requête', async () => {
+    await creerUtilisateur(db, 4, 'OWNER')
+    await ecrireReglage(db, CLES.setupOwner, 'u4')
+    await ecrireReglage(db, CLES.siteUrl, 'http://localhost')
+    const app = appTest(db)
+    const refus = await modifier(app, 'u4', 'https://evil.example')
+    expect(refus.status).toBe(422)
+    expect((await refus.json()).code).toBe('site_url_not_request_origin')
+    expect(await lireReglageTexte(db, CLES.siteUrl)).toBe('http://localhost')
+    expect((await modifier(app, 'u4', 'http://localhost/')).status).toBe(200)
+  })
+
+  it('l’écran sait si l’adresse est modifiable par le compte connecté', async () => {
+    await creerUtilisateur(db, 3, 'ADMIN')
+    await creerUtilisateur(db, 4, 'OWNER')
+    const app = appTest(db)
+    const vue = async (u: string) => (await (await app.request('/api/admin/adresse', { headers: entetes(u) })).json()).modifiable
+    expect(await vue('u3')).toBe(false)
+    expect(await vue('u4')).toBe(true)
   })
 })

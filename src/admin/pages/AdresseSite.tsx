@@ -1,5 +1,7 @@
 // Adresse publique du site (enregistrée par l'assistant d'installation) :
 // sert aux liens absolus, au sitemap et à l'URL de redirection Discord.
+// Seul le propriétaire l'enregistre, et seulement l'adresse depuis laquelle il
+// consulte l'administration ; pour changer de domaine : SITE_URL.
 import { useEffect, useState, type FormEvent } from 'react'
 import { Alert, Button, Card, Field, Input, useToast } from '../../ui'
 import { requete, useDonnees } from '../api'
@@ -9,6 +11,7 @@ interface VueAdresse {
   enregistree: string | null
   depuisEnv: boolean
   callbackDiscord: string
+  modifiable: boolean
 }
 
 export default function AdresseSite() {
@@ -36,9 +39,7 @@ export default function AdresseSite() {
       return
     }
     toast('Adresse du site enregistrée.', 'succes')
-    // L'origine du site change : recharger depuis la nouvelle adresse.
-    if (r.data && r.data.actuelle !== window.location.origin) window.location.assign(`${r.data.actuelle}/admin/reglages`)
-    else void recharger()
+    void recharger()
   }
 
   return (
@@ -51,11 +52,16 @@ export default function AdresseSite() {
         <p className="text-sm text-white/70">
           Fixée par la variable d'environnement <code>SITE_URL</code> : <span className="text-white">{data.actuelle}</span>
         </p>
+      ) : !data.modifiable ? (
+        <p className="text-sm text-white/70">
+          Adresse enregistrée : <span className="text-white">{data.enregistree ?? data.actuelle}</span>. Seul le
+          propriétaire du site peut l'enregistrer.
+        </p>
       ) : (
         <form onSubmit={enregistrer} className="space-y-4">
           <Field
             label="Adresse publique"
-            aide="Ex. https://mon-serveur.fr, sans chemin. Si vous la changez, mettez aussi à jour l'URL de redirection dans votre application Discord (onglet OAuth2)."
+            aide="Seule l'adresse depuis laquelle vous consultez l'administration peut être enregistrée (ex. https://mon-serveur.fr, sans chemin). Pour changer de domaine, définissez la variable d'environnement SITE_URL, puis mettez à jour l'URL de redirection dans votre application Discord (onglet OAuth2)."
             erreur={probleme}
           >
             {(a) => (
