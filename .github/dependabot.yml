@@ -47,6 +47,20 @@ updates:
       docker:
         patterns: ['*']
 
+  # Images of the compose files (Caddy, pinned by version and digest in
+  # docker-compose.caddy.yml). install.sh writes its own copy, which
+  # Dependabot does not see: bump it in the same pull request
+  # (server/deploiement.test.ts fails while they differ).
+  - package-ecosystem: docker-compose
+    directory: /
+    schedule:
+      interval: weekly
+    cooldown:
+      default-days: 7
+    groups:
+      docker-compose:
+        patterns: ['*']
+
   # Workflows and the local composite actions they use.
   - package-ecosystem: github-actions
     directories:
