@@ -17,11 +17,18 @@ const SHA = 'a'.repeat(40)
 const EMPREINTE = `sha256:${'b'.repeat(64)}`
 
 function waitForCi(env) {
-  return spawnSync('sh', [join(ICI, 'wait-for-ci.sh')], {
-    encoding: 'utf8',
-    // Aucun appel réseau : gh est remplacé par une commande absente.
-    env: { PATH: process.env.PATH, GITHUB_ACTIONS: '', GH_TOKEN: '', GH_CONFIG_DIR: join(tmpdir(), 'fwt-gh-absent'), TIMEOUT: '0', INTERVAL: '0', ...env },
-  })
+  // HOME et configuration de gh dans un dossier jetable : si le script
+  // appelait gh malgré tout, rien ne serait écrit dans la copie de travail.
+  const maison = mkdtempSync(join(tmpdir(), 'fwt-home-'))
+  try {
+    return spawnSync('sh', [join(ICI, 'wait-for-ci.sh')], {
+      encoding: 'utf8',
+      cwd: maison,
+      env: { PATH: process.env.PATH, HOME: maison, XDG_STATE_HOME: maison, GH_CONFIG_DIR: maison, GITHUB_ACTIONS: '', GH_TOKEN: '', TIMEOUT: '0', INTERVAL: '0', ...env },
+    })
+  } finally {
+    rmSync(maison, { recursive: true, force: true })
+  }
 }
 
 test('wait-for-ci : REPO, SHA ou WORKFLOW sur plusieurs lignes refusés (code 2)', () => {
