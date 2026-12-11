@@ -45,6 +45,28 @@ If you touched the admin panel, also run the end-to-end run (after `npm run buil
 - Never commit secrets, real Discord IDs or the addresses of a real deployment (gitleaks guards against secrets).
 - One topic per pull request, with a clear description of what changes and how you tested it.
 
+### Releasing (maintainers)
+
+The Docker image (`ghcr.io/cgs-group/fivem-website-template`) is published by `.github/workflows/release.yml`, only from a version tag on `main`:
+
+1. In a pull request: bump `version` in `package.json` (and `package-lock.json`: `npm version --no-git-tag-version 1.2.3`), move the `[Unreleased]` entries of `CHANGELOG.md` under the new version with today's date.
+2. Merge it, then wait for the CI (`ci`) to be **green on that merge commit of `main`**. Only a CI run started by the push on `main` counts: tag the commit `main` points to right after the merge.
+3. Tag that commit and push the tag: `git tag -a v1.2.3 -m v1.2.3 <commit> && git push origin v1.2.3`.
+4. The `release` workflow checks the tag (semver, commit on `main`, same version as `package.json`, CI green on that commit, no newer stable version already tagged), builds each architecture on its own native runner and pushes them by digest, without any tag. Anything wrong stops it before the build, with the reason in the log.
+5. Approve the `release` environment (Actions › the run › *Review deployments*). Only then are the tags set (`1.2.3`, `1.2`, `1`, `latest`) and the build provenance signed. A pre-release (`v1.2.0-rc.1`) only gets its own tag, never `latest`.
+6. Create the GitHub release from the tag, with the CHANGELOG section.
+
+A tag that is not a valid version (`vtest`) publishes nothing: delete it (`git push origin :refs/tags/vtest`). If the approval is rejected, nothing is tagged; the untagged images pushed by digest can be deleted from the package page.
+
+Expected repository settings (owner):
+
+- **Environment `release`**: Settings › Environments › New environment `release` › *Required reviewers* (at least one maintainer; *Prevent self-review* if there are two or more) and *Deployment branches and tags* › *Selected branches and tags* › tag rule `v*`.
+- **Tag ruleset**: Settings › Rules › Rulesets › New tag ruleset, target `v*` (include pattern `refs/tags/v*`), rules *Restrict creations*, *Restrict updates*, *Restrict deletions*, bypass list limited to the maintainers who release.
+- **Branch ruleset on `main`**: pull request required, required status checks = the jobs of `ci` (typecheck, tests, build, gitleaks, npm-audit, docker on both runners), no force push, no deletion.
+- **Organization**: Organization settings › Authentication security › *Require two-factor authentication*.
+
+The workflow guards against mistakes; they do not stop someone who can push a tag and change the workflow: the tag ruleset and the protection of `main` are what limit that.
+
 By contributing, you agree that your contribution is released under the [license of the project](LICENSE) (MIT with the Commons Clause) and that you follow our [Code of Conduct](CODE_OF_CONDUCT.md).
 
 ## Français
@@ -58,4 +80,5 @@ Merci de votre intérêt ! Signalements de bugs, idées et pull requests sont bi
 - Règle du projet : le site public garde le même rendu ; un changement de design a sa place dans votre fork.
 - Avant une pull request : `npm run typecheck`, `npm test`, `npm run build` (et le parcours de bout en bout de l'administration dans `tools/e2e` si vous y avez touché : `npm install && npx playwright install chromium && npm run admin-e2e`).
 - Le code, ses commentaires et l'administration sont en français ; la documentation publique est en anglais et en français.
+- **Publier une version (mainteneurs)** : l'image Docker n'est publiée que par une étiquette de version sur `main`. Dans une pull request, montez la version (`npm version --no-git-tag-version 1.2.3`) et déplacez la section `[Unreleased]` du `CHANGELOG.md` sous la nouvelle version ; fusionnez ; attendez la CI verte **sur le commit de fusion de `main`** ; étiquetez ce commit (`git tag -a v1.2.3 -m v1.2.3 <commit> && git push origin v1.2.3`) ; le workflow `release` vérifie l'étiquette (semver, commit sur `main`, même version que `package.json`, CI verte sur ce commit), construit chaque architecture sur son runner natif, puis attend l'approbation de l'environnement `release` (Actions › l'exécution › *Review deployments*) avant de poser les étiquettes et de signer la provenance. Une préversion (`v1.2.0-rc.1`) n'obtient jamais `latest`. Une étiquette qui n'est pas une version (`vtest`) ne publie rien : supprimez-la. Réglages attendus du dépôt : voir la section anglaise *Releasing* ci-dessus.
 - En contribuant, vous acceptez que votre contribution soit publiée sous [la licence du projet](LICENSE) (MIT avec la Commons Clause) et vous respectez notre [code de conduite](CODE_OF_CONDUCT.md).

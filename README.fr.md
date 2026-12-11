@@ -178,7 +178,15 @@ docker compose pull && docker compose up -d        # Compose ou install.sh (depu
 
 Avec `docker run` : `docker pull ghcr.io/cgs-group/fivem-website-template:latest`, puis supprimez et recréez le conteneur avec le même volume. Votre contenu est conservé : il vit dans le volume `/data`. Au démarrage, la base est **sauvegardée automatiquement** (`/data/backups`, les 5 dernières) avant l'application des migrations.
 
-Pour figer une version plutôt que `latest`, utilisez une étiquette comme `ghcr.io/cgs-group/fivem-website-template:1.0.0` (voir les [versions](https://github.com/CGS-Group/fivem-website-template/releases) et le [CHANGELOG](CHANGELOG.md)).
+Pour figer une version plutôt que `latest`, utilisez une étiquette comme `ghcr.io/cgs-group/fivem-website-template:1.0.0` (voir les [versions](https://github.com/CGS-Group/fivem-website-template/releases) et le [CHANGELOG](CHANGELOG.md)). Les préversions (`1.2.0-rc.1`) ne deviennent jamais `latest`.
+
+Pour vérifier qu'une image a bien été construite par le workflow de publication de ce dépôt (provenance signée, pour les versions publiées après la 1.0.2), avec la [CLI GitHub](https://cli.github.com/) :
+
+```sh
+gh attestation verify oci://ghcr.io/cgs-group/fivem-website-template:latest \
+  --repo CGS-Group/fivem-website-template \
+  --signer-workflow CGS-Group/fivem-website-template/.github/workflows/release.yml
+```
 
 ## Sauvegarder et restaurer
 

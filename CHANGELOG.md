@@ -14,6 +14,8 @@ All notable changes to this project are documented here. The format follows [Kee
 - An ADMIN can no longer give a manual role that would make an account's effective role ADMIN.
 - `GET /api/auth/get-session` is no longer exposed (unused, it returned the session token to page scripts).
 - Simulated test login: the return address is limited to paths of the site.
+- Image publishing: the release workflow only publishes a semver tag (`v1.2.3`, `v1.2.3-rc.1`) whose commit is on `main`, matches the `package.json` version and passed the CI; a tag such as `vtest` publishes nothing. Tags are only set after a maintainer approves the `release` environment. `latest` follows stable versions only: a pre-release never moves it, nor does an older version. The manual run (`workflow_dispatch`) is removed.
+- Image build: no more emulation (QEMU): each architecture is built on a native runner and pushed by digest, then a final step assembles the multi-architecture manifest. BuildKit, the Dockerfile frontend and the SBOM scanner are pinned by digest (`.github/buildkit/Dockerfile`, kept up to date by Dependabot); the CI runs the exact release build, without pushing. The image now carries a signed build provenance attestation (`gh attestation verify`, see the README).
 
 ## [1.0.2] - 2026-12-06
 
