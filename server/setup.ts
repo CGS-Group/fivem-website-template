@@ -8,6 +8,18 @@
 // ne les fournit pas ; 3) connexion Discord, puis le compte connecté devient
 // propriétaire (une seule fois, protégé contre les requêtes concurrentes).
 //
+// Mode secours : si, après l'installation, le secret Discord enregistré ne se
+// déchiffre plus (AUTH_SECRET changé, secrets.json perdu) et que
+// l'environnement ne fournit pas DISCORD_CLIENT_ID / DISCORD_CLIENT_SECRET,
+// plus personne ne peut se connecter. Le serveur affiche alors dans ses
+// journaux un code de secours (même format, mêmes protections que le code
+// d'installation : essais limités, comparaison à temps constant), et seule
+// l'étape « application Discord » de l'assistant est rouverte : ni premier
+// propriétaire, ni adresse. Après la ressaisie, le mode reste ouvert (même
+// code, mêmes limites) tant qu'aucune connexion Discord n'a réussi : une
+// ressaisie erronée peut être corrigée. Il se referme à la première session
+// créée (marqueur CLES.secoursEnAttente, effacé par auth.ts).
+//
 // Adresse du site : pendant l'installation, elle est déduite de la requête
 // (celle que voit le navigateur) ; elle est enregistrée à la validation du
 // code puis à la désignation du propriétaire, et sert ensuite à toutes les
@@ -21,6 +33,7 @@ import type { Secrets } from './secrets.ts'
 import { chiffrer, egaliteConstante, signer, verifierSignature } from './crypto.ts'
 import { CLES, ecrireReglage, lireReglageTexte } from './settings.ts'
 import { journaliser } from './audit.ts'
+import { log } from './log.ts'
 import { HttpError, lireCorps, nonTrouve, type AppEnv, type UtilisateurSession } from './http.ts'
 import type { LimiteurDebit } from './rate-limit.ts'
 import { USAGE_SECRET_DISCORD, type GestionnaireAuth } from './auth.ts'
@@ -42,9 +55,35 @@ const DiscordSchema = z.object({
 
 export type ModeSetup = SetupState['mode']
 
+/** Variables des routes de l'assistant : mode secours de la requête. */
+type EnvSetup = { Variables: AppEnv['Variables'] & { setupSecours: boolean } }
+
 export async function installationTerminee(db: Db): Promise<boolean> {
   if ((await db.user.count({ where: { role: 'OWNER' } })) > 0) return true
   return (await db.setting.count({ where: { key: CLES.setupOwner } })) > 0
+}
+
+/**
+ * Mode secours : installation terminée, identifiants Discord absents de
+ * l'environnement, et secret Discord enregistré indéchiffrable (« ouvert »),
+ * ou ressaisi sans connexion réussie depuis (« en attente »). null sinon.
+ */
+export async function etatSecours(
+  db: Db,
+  env: Env,
+  auth: Pick<GestionnaireAuth, 'etatSecretDiscord'>,
+): Promise<'ouvert' | 'en-attente' | null> {
+  if (env.DISCORD_CLIENT_ID || env.DISCORD_CLIENT_SECRET) return null
+  const etat = await auth.etatSecretDiscord()
+  let mode: 'ouvert' | 'en-attente' | null = null
+  if (etat === 'indechiffrable') mode = 'ouvert'
+  else if (etat === 'ok' && (await lireReglageTexte(db, CLES.secoursEnAttente)) !== null) mode = 'en-attente'
+  return mode && (await installationTerminee(db)) ? mode : null
+}
+
+/** Mode secours actif (ouvert ou en attente d'une première connexion), cf. etatSecours. */
+export async function modeSecoursActif(db: Db, env: Env, auth: Pick<GestionnaireAuth, 'etatSecretDiscord'>): Promise<boolean> {
+  return (await etatSecours(db, env, auth)) !== null
 }
 
 export function modeSetup(env: Env): ModeSetup {
@@ -77,38 +116,52 @@ export function creerSetup(deps: {
   auth: GestionnaireAuth
   limiteur: LimiteurDebit
   adresse: AdresseSite
+  /** Code du mode secours (affiché dans les journaux au démarrage). */
+  codeSecours: string
 }) {
-  const { db, env, secrets, auth, limiteur, adresse } = deps
+  const { db, env, secrets, auth, limiteur, adresse, codeSecours } = deps
 
   /** Enregistre l'adresse vue pendant l'installation (sauf si SITE_URL est fixée). */
-  async function memoriserAdresse(c: Context<AppEnv>): Promise<void> {
+  async function memoriserAdresse<E extends AppEnv>(c: Context<E>): Promise<void> {
     if (!env.SITE_URL) await adresse.enregistrer(c.var.siteUrl)
   }
   // Clé du cookie liée au code : un nouveau code invalide les anciens cookies.
+  // Le cookie du mode secours a sa propre clé : celui de l'installation ne
+  // l'ouvre pas.
   const usageCookie = `setup-cookie:${secrets.setupCode}`
+  const usageCookieSecours = `secours-cookie:${codeSecours}`
 
-  function codeValide(c: Context<AppEnv>): boolean {
+  const modeSecours = () => modeSecoursActif(db, env, auth)
+
+  function codeValide<E extends AppEnv>(c: Context<E>, secours: boolean): boolean {
     const valeur = getCookie(c, COOKIE_SETUP)
-    const signe = valeur ? verifierSignature(valeur, secrets.authSecret, usageCookie) : null
+    const signe = valeur ? verifierSignature(valeur, secrets.authSecret, secours ? usageCookieSecours : usageCookie) : null
     const expire = Number(signe?.split(':')[1])
     return signe?.startsWith('ok:') === true && Number.isFinite(expire) && expire > Date.now()
   }
 
-  async function exigerOuvert(): Promise<void> {
-    if (await installationTerminee(db)) throw nonTrouve()
+  /** Assistant ouvert : avant l'installation (false) ou en mode secours (true) ; 404 sinon. */
+  async function exigerOuvert(etapeDiscord: boolean): Promise<boolean> {
+    if (!(await installationTerminee(db))) return false
+    if (etapeDiscord && (await modeSecours())) return true
+    throw nonTrouve()
   }
 
-  function exigerCode(c: Context<AppEnv>): void {
-    if (!codeValide(c)) throw new HttpError(403, 'Saisissez d\'abord le code d\'installation', 'setup_code_required')
+  function exigerCode<E extends AppEnv>(c: Context<E>, secours: boolean): void {
+    if (!codeValide(c, secours)) {
+      throw new HttpError(403, secours ? 'Saisissez d\'abord le code de secours' : 'Saisissez d\'abord le code d\'installation', 'setup_code_required')
+    }
   }
 
   /** État de l'assistant pour la page /setup. */
   async function etat(c: Context<AppEnv>, erreur: string | null): Promise<SetupState> {
-    const [identifiants, clientIdReglage, user] = await Promise.all([
+    const [identifiants, clientIdReglage, user, modeSecoursCourant] = await Promise.all([
       auth.identifiants(),
       lireReglageTexte(db, CLES.discordClientId),
       c.var.session(),
+      etatSecours(db, env, auth),
     ])
+    const secours = modeSecoursCourant !== null
     const fromEnv = identifiants?.source === 'env'
     return {
       siteUrl: c.var.siteUrl,
@@ -119,31 +172,38 @@ export function creerSetup(deps: {
         fromEnv,
         clientId: fromEnv ? null : (identifiants?.clientId ?? clientIdReglage),
       },
-      codeVerified: codeValide(c),
-      user: user ? { name: user.name, image: user.image } : null,
+      codeVerified: codeValide(c, secours),
+      secours,
+      secoursEnAttente: modeSecoursCourant === 'en-attente',
+      user: !secours && user ? { name: user.name, image: user.image } : null,
       mode: modeSetup(env),
-      eligible: user ? await estEligible(db, env, user) : false,
+      eligible: !secours && user ? await estEligible(db, env, user) : false,
       error: erreur,
     }
   }
 
-  const api = new Hono<AppEnv>()
+  const api = new Hono<EnvSetup>()
 
-  api.use('*', async (_c, next) => {
-    await exigerOuvert()
+  api.use('*', async (c, next) => {
+    // Mode secours : seules les étapes « code » et « application Discord ».
+    const etapeDiscord = c.req.method === 'POST' && /\/(code|discord)$/.test(c.req.path)
+    c.set('setupSecours', await exigerOuvert(etapeDiscord))
     await next()
   })
 
   api.post('/code', async (c) => {
+    const secours = c.var.setupSecours
     const attente = limiteur.consommer(`setup-code:${c.var.clientIp}`, 10, 15 * 60)
     if (attente) throw new HttpError(429, `Trop d'essais, réessayez dans ${Math.ceil(attente / 60)} min`, 'rate_limited')
     const { code } = await lireCorps(c, CodeSchema)
-    if (!egaliteConstante(normaliserCode(code), normaliserCode(secrets.setupCode))) {
-      throw new HttpError(403, 'Code d\'installation incorrect', 'bad_setup_code')
+    const attendu = secours ? codeSecours : secrets.setupCode
+    if (!egaliteConstante(normaliserCode(code), normaliserCode(attendu))) {
+      throw new HttpError(403, secours ? 'Code de secours incorrect' : 'Code d\'installation incorrect', 'bad_setup_code')
     }
-    await memoriserAdresse(c)
+    // En mode secours, l'adresse du site n'est pas rouverte.
+    if (!secours) await memoriserAdresse(c)
     const expire = Date.now() + DUREE_COOKIE_S * 1000
-    setCookie(c, COOKIE_SETUP, signer(`ok:${expire}`, secrets.authSecret, usageCookie), {
+    setCookie(c, COOKIE_SETUP, signer(`ok:${expire}`, secrets.authSecret, secours ? usageCookieSecours : usageCookie), {
       httpOnly: true,
       secure: estHttps(c.var.siteUrl),
       sameSite: 'Lax',
@@ -154,27 +214,31 @@ export function creerSetup(deps: {
   })
 
   api.post('/discord', async (c) => {
-    exigerCode(c)
+    const secours = c.var.setupSecours
+    exigerCode(c, secours)
     if (env.DISCORD_CLIENT_ID) {
       throw new HttpError(409, 'Les identifiants Discord sont fournis par les variables d\'environnement', 'discord_from_env')
     }
     const corps = await lireCorps(c, DiscordSchema)
     await ecrireReglage(db, CLES.discordClientId, corps.clientId)
     await ecrireReglage(db, CLES.discordClientSecret, chiffrer(corps.clientSecret, secrets.authSecret, USAGE_SECRET_DISCORD))
+    // Mode secours : reste ouvert jusqu'à la première connexion réussie.
+    if (secours) await ecrireReglage(db, CLES.secoursEnAttente, new Date().toISOString())
     auth.invalider()
     await journaliser(db, {
       action: 'UPDATED',
       entityType: 'SETTINGS',
       entityId: 'discord',
       entityName: 'Application Discord',
-      actorLabel: 'setup',
-      details: { clientId: corps.clientId },
+      actorLabel: secours ? 'secours' : 'setup',
+      details: { clientId: corps.clientId, ...(secours ? { cause: 'secret indéchiffrable (mode secours)' } : {}) },
     })
+    if (secours) log.info('Mode secours : application Discord ressaisie. Le mode reste ouvert jusqu\'à la première connexion réussie.')
     return c.json({ ok: true })
   })
 
   api.post('/claim', async (c) => {
-    exigerCode(c)
+    exigerCode(c, false)
     const user = await c.var.session()
     if (!user) throw new HttpError(401, 'Connectez-vous d\'abord avec Discord', 'unauthorized')
     if (!(await estEligible(db, env, user))) {
@@ -205,5 +269,5 @@ export function creerSetup(deps: {
     return c.json({ ok: true })
   })
 
-  return { api, etat, installationTerminee: () => installationTerminee(db) }
+  return { api, etat, modeSecours, installationTerminee: () => installationTerminee(db) }
 }

@@ -1,6 +1,13 @@
 // Comptes et rôles : liste des comptes connectés au moins une fois, rôle donné
 // à la main. ADMIN au moins ; règles de server/roles.ts (seul un OWNER nomme
 // ou retire un ADMIN, le dernier OWNER reste). Chaque changement est journalisé.
+//
+// Rétrogradation par un propriétaire : elle prend effet même si les rôles du
+// serveur Discord mémorisés à la dernière connexion donnaient plus (ils sont
+// effacés et seront relus à la prochaine connexion). Un compte listé dans
+// ADMIN_DISCORD_IDS ne se rétrograde qu'en le retirant de la variable. Pour un
+// autre acteur, une rétrogradation que ces rôles empêcheraient est refusée
+// (409). Quand le rôle baisse, les sessions du compte sont fermées.
 import { Hono } from 'hono'
 import { z } from 'zod'
 import type { Db } from '../db.ts'
@@ -12,6 +19,7 @@ import { HttpError, exigerRole, lireCorps, nonTrouve, utilisateur, validerOuEcho
 import {
   ROLES,
   normaliserRole,
+  rangInferieur,
   refusChangementRole,
   roleApresChangementManuel,
   roleDesSources,
@@ -21,6 +29,9 @@ import {
 
 const ParamId = z.object({ id: z.string().min(1).max(64) })
 const CorpsRole = z.object({ role: z.enum(ROLES.filter((r) => r !== 'USER') as ['OWNER', 'ADMIN', 'EDITOR']).nullable() })
+
+const AVERTISSEMENT_ROLES_DISCORD =
+  "Effet immédiat sur les sessions. Le rôle reviendra à sa prochaine connexion s'il a toujours le rôle sur le serveur Discord : pour un retrait durable, retirez le rôle sur Discord."
 
 const INCLURE_COMPTE = {
   accounts: { where: { providerId: 'discord' }, select: { accountId: true, discordRoles: true } },
@@ -39,8 +50,8 @@ export function routesUtilisateursAdmin(db: Db, env: Env) {
     })
 
   type Ligne = Awaited<ReturnType<typeof charger>>[number]
-  const calcule = (u: Ligne): Role | null =>
-    roleDesSources(u.discordId ?? u.accounts[0]?.accountId ?? null, lireRolesEnregistres(u.accounts[0]?.discordRoles), config)
+  const discordIdDe = (u: Ligne) => u.discordId ?? u.accounts[0]?.accountId ?? null
+  const calcule = (u: Ligne): Role | null => roleDesSources(discordIdDe(u), lireRolesEnregistres(u.accounts[0]?.discordRoles), config)
 
   const vue = (u: Ligne) => ({
     id: u.id,
@@ -66,14 +77,30 @@ export function routesUtilisateursAdmin(db: Db, env: Env) {
     // Lecture, contrôle et écriture dans une même transaction (exclusive, cf.
     // db.ts) : deux changements simultanés ne peuvent pas retirer chacun « un
     // des deux derniers » propriétaires, et le rôle de l'acteur est relu.
-    const { avant, resultat, nom } = await db.$transaction(async (tx) => {
+    const { avant, resultat, nom, rolesDiscordEffaces } = await db.$transaction(async (tx) => {
       const cible = await tx.user.findUnique({ where: { id }, include: INCLURE_COMPTE })
       const auteur = await tx.user.findUnique({ where: { id: acteur.id }, select: { role: true } })
       if (!cible) throw nonTrouve('Compte introuvable')
+      const roleActeur = normaliserRole(auteur?.role)
       const avant = normaliserRole(cible.role)
-      const resultat = roleApresChangementManuel(nouveau, calcule(cible))
+      let resultat = roleApresChangementManuel(nouveau, calcule(cible))
+      let rolesDiscordEffaces = false
+      const demande: Role = nouveau ?? 'USER'
+      if (roleActeur === 'OWNER' && rangInferieur(demande, resultat) && rangInferieur(demande, avant)) {
+        // Rétrogradation explicite que les sources empêcheraient.
+        const sansServeur = roleApresChangementManuel(nouveau, roleDesSources(discordIdDe(cible), [], config))
+        if (rangInferieur(demande, sansServeur)) {
+          throw new HttpError(
+            409,
+            'Ce compte est administrateur par la variable ADMIN_DISCORD_IDS : retirez son identifiant Discord de la variable, puis redémarrez le serveur, pour le rétrograder.',
+            'admin_from_env',
+          )
+        }
+        resultat = sansServeur
+        rolesDiscordEffaces = true
+      }
       const refus = refusChangementRole({
-        acteur: normaliserRole(auteur?.role),
+        acteur: roleActeur,
         cible: avant,
         cibleManuel: cible.manualRole ? normaliserRole(cible.manualRole) : null,
         nouveau,
@@ -81,10 +108,21 @@ export function routesUtilisateursAdmin(db: Db, env: Env) {
         nombreOwners: await tx.user.count({ where: { role: 'OWNER' } }),
       })
       if (refus) throw new HttpError(refus.status, refus.message, refus.status === 409 ? 'last_owner' : 'forbidden')
+      // Rétrogradation sans effet (rôle tenu des rôles du serveur Discord) par
+      // un non-propriétaire : refusée plutôt qu'un succès trompeur.
+      if (roleActeur !== 'OWNER' && rangInferieur(demande, resultat) && rangInferieur(demande, avant)) {
+        throw new HttpError(
+          409,
+          'Ce rôle vient des rôles du serveur Discord : seul un propriétaire peut le retirer ici ; sinon, retirez le rôle du membre sur Discord.',
+          'role_from_discord',
+        )
+      }
       await tx.user.update({ where: { id }, data: { manualRole: nouveau, role: resultat } })
-      // Rôle retiré : les sessions ouvertes sont fermées (les droits suivent immédiatement).
-      if (resultat === 'USER' && avant !== 'USER') await tx.session.deleteMany({ where: { userId: id } })
-      return { avant, resultat, nom: cible.name }
+      // Rôles du serveur Discord mémorisés : effacés, relus à la prochaine connexion.
+      if (rolesDiscordEffaces) await tx.account.updateMany({ where: { userId: id, providerId: 'discord' }, data: { discordRoles: null } })
+      // Rôle en baisse : les sessions ouvertes sont fermées (les droits suivent immédiatement).
+      if (rangInferieur(resultat, avant)) await tx.session.deleteMany({ where: { userId: id } })
+      return { avant, resultat, nom: cible.name, rolesDiscordEffaces }
     })
     await journaliser(db, {
       action: 'ROLE_CHANGED',
@@ -92,10 +130,11 @@ export function routesUtilisateursAdmin(db: Db, env: Env) {
       entityId: id,
       entityName: nom,
       userId: acteur.id,
-      details: { de: avant, vers: resultat, manuel: nouveau },
+      details: { de: avant, vers: resultat, manuel: nouveau, ...(rolesDiscordEffaces ? { rolesDiscordEffaces: true } : {}) },
     })
     const [apres] = await charger({ id })
-    return c.json(vue(apres))
+    // Rétrogradation non durable : les rôles du serveur Discord sont relus à la prochaine connexion.
+    return c.json(rolesDiscordEffaces ? { ...vue(apres), avertissement: AVERTISSEMENT_ROLES_DISCORD } : vue(apres))
   })
 
   return app

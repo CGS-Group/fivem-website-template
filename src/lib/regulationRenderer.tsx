@@ -1,5 +1,6 @@
 import { useState, type JSX, type ReactNode } from 'react'
 import { useSiteHost } from '../config'
+import { lienSur } from './liens'
 
 /**
  * Rendu d'un document Tiptap JSON vers React, sans dépendre de @tiptap/html
@@ -26,31 +27,11 @@ let keySeed = 0
 const nextKey = () => `n${++keySeed}`
 
 /**
- * Whitelist des schémas autorisés pour les hrefs venant de Tiptap.
- * Retourne l'URL si elle est sûre, `null` sinon (le lien est alors rendu en texte brut).
- *
- * `new URL` est utilisé pour les schémas absolus ; les URLs relatives sont
- * acceptées si elles commencent par `/`, `#` ou `?` (chemins internes ou ancres).
+ * Lien sûr venant de Tiptap (http(s), mailto, relatif interne qui reste sur le
+ * site), avec la même règle que l'assainissement à l'écriture (./liens).
+ * `null` sinon : le lien est alors rendu en texte brut.
  */
-function sanitizeHref(raw: string): string | null {
-  const trimmed = raw.trim()
-  if (!trimmed) return null
-  // Liens internes / ancres / query-only.
-  if (trimmed.startsWith('/') || trimmed.startsWith('#') || trimmed.startsWith('?')) {
-    return trimmed
-  }
-  let url: URL
-  try {
-    url = new URL(trimmed)
-  } catch {
-    return null
-  }
-  const proto = url.protocol.toLowerCase()
-  if (proto === 'http:' || proto === 'https:' || proto === 'mailto:') {
-    return url.toString()
-  }
-  return null
-}
+const sanitizeHref = (raw: string): string | null => lienSur(raw, { normaliser: true })
 
 /**
  * Vrai si l'URL absolue pointe vers le site lui-même (ou un de ses

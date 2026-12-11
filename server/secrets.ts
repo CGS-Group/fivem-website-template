@@ -27,7 +27,8 @@ export interface Secrets {
 // Alphabet sans caractères ambigus (0/O, 1/I/L).
 const ALPHABET = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789'
 
-function genererCodeInstallation(): string {
+/** Code à usage unique au format XXXX-XXXX (code d'installation, code de secours). */
+export function genererCodeInstallation(): string {
   let code = ''
   for (let i = 0; i < 8; i++) code += ALPHABET[randomInt(ALPHABET.length)]
   return `${code.slice(0, 4)}-${code.slice(4)}`

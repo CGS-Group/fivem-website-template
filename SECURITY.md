@@ -28,7 +28,7 @@ This is a self-hosted template: each operator applies updates (`docker compose p
 ### HTTPS and public address
 
 - Always serve the site over **HTTPS**, behind a proxy (Caddy, Traefik, nginx…) that handles the certificate. `install.sh` and `docker-compose.caddy.yml` do it for you.
-- The public address of the site is **saved at install time**: the one you use for the `/setup` wizard (run it from your domain over HTTPS). From then on, canonical links, the sitemap, the Discord redirect URL and the origin check no longer use the `Host` header sent by the client. An ADMIN can change it in the settings; **`SITE_URL`** (e.g. `https://my-server.com`), when set, always wins.
+- The public address of the site is **saved at install time**: the one you use for the `/setup` wizard (run it from your domain over HTTPS). From then on, canonical links, the sitemap, the Discord redirect URL and the origin check no longer use the `Host` header sent by the client. Only the OWNER can change it in the settings (an ADMIN cannot switch the site to an origin they control and lock the owner out); afterwards, writes are only accepted from the new address. **`SITE_URL`** (e.g. `https://my-server.com`), when set, always wins, and lets you take back control after a wrong address.
 - Over HTTPS, session cookies are `Secure` (`__Secure-` prefix), `HttpOnly` and `SameSite=Lax`, and HSTS is sent (`max-age=31536000`). Add `includeSubDomains` or `preload` in your proxy only if your whole domain is served over HTTPS.
 
 ### Proxy and `TRUST_PROXY`
@@ -40,20 +40,23 @@ This is a self-hosted template: each operator applies updates (`docker compose p
 ### Installation
 
 - The **setup code** is only printed in the server logs: do not share those logs until `/setup` is finished.
-- Finish the setup right after the first start. Once the owner is set, `/setup` is gone for good.
+- Finish the setup right after the first start. Once the owner is set, `/setup` is gone for good, except for the recovery mode below (Discord application step only).
 - Never set `NODE_ENV=test` in production (simulated login used by automated tests; it stays closed outside the loopback interface anyway).
 
 ### Data and backups
 
 - The **`/data`** volume holds the whole state of the site: SQLite database (`app.db`), `secrets.json` (session secret and setup code), uploaded images (`uploads/`) and automatic backups (`backups/`, the last 5, made before each migration).
 - Back up `/data` regularly **off the server**, and protect those backups like secrets: `secrets.json` can sign sessions and decrypt the Discord application secret.
-- `AUTH_SECRET` can be provided by the environment (secret manager): it is then never written to disk. Changing it signs everyone out and requires re-entering the Discord secret in `/setup`.
+- `AUTH_SECRET` can be provided by the environment (secret manager): it is then never written to disk. Changing it (or losing `secrets.json`) signs everyone out, and the saved Discord application secret can no longer be decrypted, so nobody can log in. The server then starts in **recovery mode**: it prints a **recovery code** in its logs (drawn at each start, never written to disk; same format and protections as the setup code: limited attempts, constant-time check), and `/setup` reopens **only** its "Discord application" step, to re-enter the Client ID and Client Secret, encrypted again with the current secret. Nothing else reopens (no owner claim, no site address). After the re-entry, the mode stays open (same code, same limits) until a Discord login succeeds, so a mistake can be corrected; it closes at the first session created. The change is recorded in the activity log. Do not share the logs while the recovery mode is open.
+- Alternative: provide `DISCORD_CLIENT_ID` and `DISCORD_CLIENT_SECRET` as environment variables. They take precedence over the saved values, and the recovery mode stays closed.
 - The server runs as a non-root user (`node`, uid 1000) and only `/data` is writable. The image entrypoint starts as root only long enough to give `/data` to that user (without following symbolic links), then drops its privileges.
 
 ### Accounts and roles
 
 - Grant the ADMIN role sparingly: an ADMIN manages the settings and EDITOR roles. Only an OWNER can grant or remove ADMIN, and the last OWNER cannot be removed.
-- Removing an account's rights closes its sessions immediately.
+- Roles are recomputed at each login and at each server start, with the current configuration (`ADMIN_DISCORD_IDS`, Discord server roles). Without any automatic source, an account's role is the one given in **Admin › Users**. Whenever an account's role goes down (in the admin panel, at login or at startup), its sessions are closed immediately.
+- Sessions have an absolute lifetime and are never extended: 7 days, or 24 hours when the role comes from the Discord server roles (read only at login). A role removed on Discord therefore stops working within 24 hours.
+- To take a role away at once, the OWNER demotes the account in **Admin › Users**: the Discord server roles saved at its last login are forgotten and its sessions are closed. This takes effect immediately on the sessions, but it is not permanent: the roles are read again at the next login, so the role comes back if the member still has it on Discord. For a permanent removal, remove the role on Discord. An account listed in `ADMIN_DISCORD_IDS` cannot be demoted there: remove it from the variable and restart the server.
 
 ## Measures in place
 

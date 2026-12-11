@@ -1,11 +1,15 @@
 // Régressions de sécurité : chaque cas (S1, S2…) est couvert par un test.
+import { createHmac } from 'node:crypto'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { Db } from './db.ts'
 import { creerApp } from './app.ts'
-import { creerGestionnaireAuth } from './auth.ts'
+import { creerGestionnaireAuth, recalculerRoles, USAGE_SECRET_DISCORD } from './auth.ts'
+import { chiffrer } from './crypto.ts'
+import { modeSecoursActif } from './setup.ts'
+import { rolesDuMembre } from './discord.ts'
 import {
   appTest,
   authSimulee,
@@ -17,8 +21,8 @@ import {
   SECRETS_TEST,
   sourcesTest,
 } from './test/outils.ts'
-import { CLES, ecrireReglage } from './settings.ts'
-import { purgerCacheSsr, type SourcesRendu } from './ssr.ts'
+import { CLES, ecrireReglage, lireReglageTexte } from './settings.ts'
+import { purgerCacheSsr, tailleCacheSsr, type SourcesRendu } from './ssr.ts'
 import { lienValide, ReglagesSchema } from '../src/content/schemas.ts'
 import { DEFAULTS } from '../src/content/defaults.ts'
 import { creerStatutServeur } from './statut-serveur.ts'
@@ -541,5 +545,518 @@ describe('S13 — images : bombe de décompression', () => {
     } finally {
       fs.rmSync(dossier, { recursive: true, force: true })
     }
+  })
+})
+
+// ─── Lot A de l'audit de défense du 11/12/2026 ───────────────────────────────
+describe('AUTH-2 — un ADMIN ne produit jamais un rôle effectif ADMIN', () => {
+  it('compte listé dans ADMIN_DISCORD_IDS, pas encore reconnecté : un ADMIN ne peut pas lui donner un rôle', async () => {
+    const env = envTest({ ADMIN_DISCORD_IDS: idDiscord(9) })
+    await creerUtilisateur(db, 3, 'ADMIN')
+    await creerUtilisateur(db, 9, 'USER')
+    const res = await appTest(db, env).request('/api/admin/utilisateurs/u9/role', {
+      method: 'PATCH',
+      headers: entetes('u3'),
+      body: JSON.stringify({ role: 'EDITOR' }),
+    })
+    expect(res.status).toBe(403)
+    expect((await db.user.findUniqueOrThrow({ where: { id: 'u9' } })).role).toBe('USER')
+  })
+})
+
+describe('AUTH-4 — /api/auth/get-session n’est pas exposée', () => {
+  it('la route better-auth qui renvoie le jeton de session au JavaScript répond 404', async () => {
+    const env = envTest({ DISCORD_CLIENT_ID: idDiscord(7), DISCORD_CLIENT_SECRET: 'c'.repeat(32) })
+    const app = creerApp({ db, env, secrets: SECRETS_TEST, auth: creerGestionnaireAuth(db, env, SECRETS_TEST), sources: sourcesTest(), dossierStatique: null, dev: false })
+    const res = await app.request('/api/auth/get-session', {}, socket('192.0.2.10'))
+    expect(res.status).toBe(404)
+  })
+})
+
+describe('AUTH-5 — connexion simulée : pas de redirection vers un autre site', () => {
+  it.each(['/%5Cevil.example/', '/%09/evil.example/', '//evil.example/'])('retour=%s renvoie vers /admin', async (retour) => {
+    const app = appTest(db, envTest({ NODE_ENV: 'test', HOST: '127.0.0.1' }))
+    const res = await app.request(`/api/test/connexion?role=USER&retour=${retour}`, {}, socket('127.0.0.1'))
+    expect(res.status).toBe(302)
+    expect(res.headers.get('location')).toBe('/admin')
+  })
+})
+
+describe('FIC-1 — règlement : une adresse inventée répond 404 sans remplir le cache des pages', () => {
+  function sourcesComptees(compteur: Map<string, number>): SourcesRendu {
+    return {
+      ...sourcesTest(),
+      rendu: async () => async (url) => {
+        compteur.set(url, (compteur.get(url) ?? 0) + 1)
+        return { html: `<title>${url}</title><main>${url}</main>`, status: url === '/404' ? 404 : 200 }
+      },
+    }
+  }
+
+  async function reglement() {
+    const cat = await db.regulationCategory.create({ data: { slug: 'general', title: 'Général' } })
+    await db.regulationPage.create({ data: { categoryId: cat.id, slug: 'regles', title: 'Règles', content: { type: 'doc', content: [] }, published: true } })
+    await db.regulationPage.create({ data: { categoryId: cat.id, slug: 'brouillon', title: 'Brouillon', content: { type: 'doc', content: [] } } })
+    const vide = await db.regulationCategory.create({ data: { slug: 'vide', title: 'Vide' } })
+    await db.regulationPage.create({ data: { categoryId: vide.id, slug: 'cachee', title: 'Cachée', content: { type: 'doc', content: [] } } })
+  }
+
+  it('catégorie et page publiées : rendu inchangé (200)', async () => {
+    await reglement()
+    const compteur = new Map<string, number>()
+    const app = appTest(db, envTest(), sourcesComptees(compteur))
+    for (const url of ['/reglement', '/reglement/general', '/reglement/general/regles']) {
+      const res = await app.request(url)
+      expect(res.status, url).toBe(200)
+      expect(await res.text()).toContain(`<main>${url}</main>`)
+    }
+  })
+
+  it.each(['/reglement/nexiste', '/reglement/nexiste/pas', '/reglement/general/inconnue', '/reglement/general/brouillon', '/reglement/vide', '/reglement/vide/cachee', '/reglement/%E0%A4%A', '/reglement/general/%ZZ'])(
+    '%s : page 404',
+    async (url) => {
+      await reglement()
+      const compteur = new Map<string, number>()
+      const app = appTest(db, envTest(), sourcesComptees(compteur))
+      let res = await app.request(url)
+      // Échappement invalide : une redirection vers sa forme canonique (minuscules), puis la 404.
+      if (res.status === 301) res = await app.request(res.headers.get('location')!)
+      expect(res.status).toBe(404)
+      expect(await res.text()).toContain('<main>/404</main>')
+      expect([...compteur.keys()]).toEqual(['/404'])
+    },
+  )
+
+  it('500 adresses inventées : la page d’accueil reste en cache, la 404 est rendue une fois', async () => {
+    await reglement()
+    const compteur = new Map<string, number>()
+    const app = appTest(db, envTest(), sourcesComptees(compteur))
+    await app.request('/')
+    for (let i = 0; i < 500; i++) await app.request(`/reglement/x/p${i}`)
+    await app.request('/')
+    expect(compteur.get('/')).toBe(1)
+    expect(compteur.get('/404')).toBe(1)
+  })
+})
+
+describe('AUTH-3 — adresse du site : propriétaire seul', () => {
+  const modifier = (app: ReturnType<typeof appTest>, userId: string, siteUrl: string, origin = 'http://localhost') =>
+    app.request('/api/admin/adresse', { method: 'PUT', headers: entetes(userId, { origin }), body: JSON.stringify({ siteUrl }) })
+
+  it('un ADMIN ne peut pas changer l’adresse (403) ; le propriétaire garde la main', async () => {
+    await creerUtilisateur(db, 3, 'ADMIN')
+    await creerUtilisateur(db, 4, 'OWNER')
+    await ecrireReglage(db, CLES.setupOwner, 'u4')
+    await ecrireReglage(db, CLES.siteUrl, 'http://localhost')
+    const app = appTest(db)
+    expect((await modifier(app, 'u3', 'https://evil.example')).status).toBe(403)
+    expect(await lireReglageTexte(db, CLES.siteUrl)).toBe('http://localhost')
+    const res = await app.request('/api/admin/contenu/hero/brouillon', { method: 'DELETE', headers: entetes('u4') })
+    expect(res.status).not.toBe(403)
+  })
+
+  it('le propriétaire change l’adresse, puis la rétablit depuis la nouvelle', async () => {
+    await creerUtilisateur(db, 4, 'OWNER')
+    await ecrireReglage(db, CLES.setupOwner, 'u4')
+    await ecrireReglage(db, CLES.siteUrl, 'http://localhost')
+    const app = appTest(db)
+    expect((await modifier(app, 'u4', 'https://nouveau.example')).status).toBe(200)
+    expect(await lireReglageTexte(db, CLES.siteUrl)).toBe('https://nouveau.example')
+    // Depuis l'ancienne adresse, plus d'écriture ; depuis la nouvelle, oui.
+    expect((await modifier(app, 'u4', 'http://localhost')).status).toBe(403)
+    expect((await modifier(app, 'u4', 'http://localhost', 'https://nouveau.example')).status).toBe(200)
+    expect(await lireReglageTexte(db, CLES.siteUrl)).toBe('http://localhost')
+  })
+
+  it('l’écran sait si l’adresse est modifiable par le compte connecté', async () => {
+    await creerUtilisateur(db, 3, 'ADMIN')
+    await creerUtilisateur(db, 4, 'OWNER')
+    const app = appTest(db)
+    const vue = async (u: string) => (await (await app.request('/api/admin/adresse', { headers: entetes(u) })).json()).modifiable
+    expect(await vue('u3')).toBe(false)
+    expect(await vue('u4')).toBe(true)
+  })
+})
+
+describe('AUTH-1 — un rôle retiré ne reste pas actif', () => {
+  const discord = { DISCORD_CLIENT_ID: idDiscord(7), DISCORD_CLIENT_SECRET: 'c'.repeat(32) }
+  const ROLE_ADMIN = idDiscord(51)
+  const serveur = { ...discord, DISCORD_GUILD_ID: idDiscord(50), DISCORD_ADMIN_ROLE_ID: ROLE_ADMIN }
+  const JOUR = 24 * 3600 * 1000
+
+  const appReelle = (env: ReturnType<typeof envTest>) =>
+    creerApp({ db, env, secrets: SECRETS_TEST, auth: creerGestionnaireAuth(db, env, SECRETS_TEST), sources: sourcesTest(), dossierStatique: null, dev: false })
+
+  /** Connexion réelle (comme au retour de Discord) : session better-auth et cookie signé. */
+  async function connexion(env: ReturnType<typeof envTest>, userId: string): Promise<string> {
+    const ctx = await (await creerGestionnaireAuth(db, env, SECRETS_TEST).instance('http://localhost')).$context
+    const s = await ctx.internalAdapter.createSession(userId)
+    const signature = createHmac('sha256', SECRETS_TEST.authSecret).update(s.token).digest('base64')
+    return `better-auth.session_token=${encodeURIComponent(`${s.token}.${signature}`)}`
+  }
+
+  async function compte(n: number, role: string, rolesDiscord: string[] | null = null, manuel: string | null = null) {
+    await creerUtilisateur(db, n, role)
+    if (manuel) await db.user.update({ where: { id: `u${n}` }, data: { manualRole: manuel } })
+    await db.account.create({
+      data: { id: `a${n}`, userId: `u${n}`, providerId: 'discord', accountId: idDiscord(n), discordRoles: rolesDiscord ? JSON.stringify(rolesDiscord) : null },
+    })
+  }
+
+  const finSession = async (userId: string) => (await db.session.findFirstOrThrow({ where: { userId }, orderBy: { createdAt: 'desc' } })).expiresAt.getTime()
+
+  it('a) ID retiré de ADMIN_DISCORD_IDS puis redémarrage : rôle recalculé, sessions fermées', async () => {
+    await compte(5, 'USER')
+    const cookie = await connexion(envTest({ ...discord, ADMIN_DISCORD_IDS: idDiscord(5) }), 'u5')
+    expect((await db.user.findUniqueOrThrow({ where: { id: 'u5' } })).role).toBe('ADMIN')
+    const apres = envTest({ ...discord, ADMIN_DISCORD_IDS: idDiscord(6) })
+    await recalculerRoles(db, apres)
+    expect((await db.user.findUniqueOrThrow({ where: { id: 'u5' } })).role).toBe('USER')
+    expect(await db.session.count({ where: { userId: 'u5' } })).toBe(0)
+    expect((await appReelle(apres).request('/api/admin/utilisateurs', { headers: { cookie } })).status).toBe(401)
+    expect((await db.activityLog.findFirstOrThrow({ where: { entityId: 'u5', action: 'ROLE_CHANGED' }, orderBy: { createdAt: 'desc' } })).details).toMatchObject({ cause: 'demarrage' })
+  })
+
+  it('a) variable ADMIN_DISCORD_IDS retirée entièrement : le rôle manuel reste, le reste tombe', async () => {
+    await compte(5, 'USER')
+    await compte(6, 'USER', null, 'EDITOR')
+    await compte(1, 'OWNER')
+    const avant = envTest({ ...discord, ADMIN_DISCORD_IDS: `${idDiscord(5)},${idDiscord(6)}` })
+    await connexion(avant, 'u5')
+    await connexion(avant, 'u6')
+    expect((await db.user.findUniqueOrThrow({ where: { id: 'u6' } })).role).toBe('ADMIN')
+    await recalculerRoles(db, envTest(discord))
+    const roles = Object.fromEntries((await db.user.findMany()).map((u) => [u.id, u.role]))
+    expect(roles).toEqual({ u1: 'OWNER', u5: 'USER', u6: 'EDITOR' })
+    expect(await db.session.count({ where: { userId: { in: ['u5', 'u6'] } } })).toBe(0)
+  })
+
+  it('a) rôle inchangé au redémarrage : sessions gardées', async () => {
+    await compte(5, 'USER')
+    const env = envTest({ ...discord, ADMIN_DISCORD_IDS: idDiscord(5) })
+    await connexion(env, 'u5')
+    await recalculerRoles(db, env)
+    expect(await db.session.count({ where: { userId: 'u5' } })).toBe(1)
+  })
+
+  it('b) durée de vie absolue : une session utilisée n’est jamais prolongée', async () => {
+    await creerUtilisateur(db, 5, 'ADMIN')
+    const cookie = await connexion(envTest(discord), 'u5')
+    const fin = new Date(Date.now() + JOUR)
+    await db.session.updateMany({ where: { userId: 'u5' }, data: { expiresAt: fin } })
+    expect((await appReelle(envTest(discord)).request('/api/admin/me', { headers: { cookie } })).status).toBe(200)
+    expect(await finSession('u5')).toBe(fin.getTime())
+  })
+
+  it('b) 7 jours pour tous, 24 h quand le rôle effectif vient des rôles du serveur Discord', async () => {
+    await compte(5, 'USER', [ROLE_ADMIN])
+    await compte(6, 'USER', [ROLE_ADMIN], 'ADMIN')
+    await compte(7, 'USER')
+    const env = envTest({ ...serveur, ADMIN_DISCORD_IDS: idDiscord(7) })
+    for (const u of ['u5', 'u6', 'u7']) await connexion(env, u)
+    const maintenant = Date.now()
+    expect(await finSession('u5')).toBeLessThanOrEqual(maintenant + JOUR)
+    expect(await finSession('u6')).toBeGreaterThan(maintenant + 6 * JOUR)
+    expect(await finSession('u7')).toBeGreaterThan(maintenant + 6 * JOUR)
+  })
+
+  it('b) au redémarrage, les sessions d’un rôle venu du serveur Discord sont ramenées à 24 h', async () => {
+    await compte(5, 'ADMIN', [ROLE_ADMIN])
+    await db.session.create({ data: { id: 's5', token: 't5', userId: 'u5', expiresAt: new Date(Date.now() + 7 * JOUR) } })
+    await recalculerRoles(db, envTest(serveur))
+    expect(await finSession('u5')).toBeLessThanOrEqual(Date.now() + JOUR)
+  })
+
+  it('c) connexion où le rôle baisse (rôle Discord perdu) : les autres sessions du compte sont fermées', async () => {
+    await compte(5, 'USER', [ROLE_ADMIN])
+    const env = envTest(serveur)
+    const ancien = await connexion(env, 'u5')
+    expect((await db.user.findUniqueOrThrow({ where: { id: 'u5' } })).role).toBe('ADMIN')
+    await db.account.update({ where: { id: 'a5' }, data: { discordRoles: '[]' } })
+    await connexion(env, 'u5')
+    expect((await db.user.findUniqueOrThrow({ where: { id: 'u5' } })).role).toBe('USER')
+    expect(await db.session.count({ where: { userId: 'u5' } })).toBe(1)
+    expect((await appReelle(env).request('/api/admin/me', { headers: { cookie: ancien } })).status).toBe(401)
+  })
+
+  it('d) le propriétaire rétrograde un ADMIN venu des rôles Discord : effet immédiat, sessions fermées', async () => {
+    const env = envTest(serveur)
+    await creerUtilisateur(db, 1, 'OWNER')
+    await compte(2, 'ADMIN', [ROLE_ADMIN])
+    await db.session.create({ data: { id: 's2', token: 't2', userId: 'u2', expiresAt: new Date(Date.now() + JOUR) } })
+    const res = await appTest(db, env).request('/api/admin/utilisateurs/u2/role', { method: 'PATCH', headers: entetes('u1'), body: JSON.stringify({ role: null }) })
+    expect(res.status).toBe(200)
+    const corps = await res.json()
+    expect(corps.role).toBe('USER')
+    // Non durable : le rôle reviendra à la prochaine connexion s'il est toujours donné sur Discord.
+    expect(corps.avertissement).toMatch(/prochaine connexion/)
+    expect(corps.avertissement).toMatch(/retirez le rôle sur Discord/)
+    expect((await db.account.findUniqueOrThrow({ where: { id: 'a2' } })).discordRoles).toBeNull()
+    expect(await db.session.count({ where: { userId: 'u2' } })).toBe(0)
+  })
+
+  it('d) rétrogradation vers EDITOR : les sessions sont fermées aussi', async () => {
+    const env = envTest(serveur)
+    await creerUtilisateur(db, 1, 'OWNER')
+    await compte(2, 'ADMIN', [ROLE_ADMIN])
+    await db.session.create({ data: { id: 's2', token: 't2', userId: 'u2', expiresAt: new Date(Date.now() + JOUR) } })
+    const res = await appTest(db, env).request('/api/admin/utilisateurs/u2/role', { method: 'PATCH', headers: entetes('u1'), body: JSON.stringify({ role: 'EDITOR' }) })
+    expect((await res.json()).role).toBe('EDITOR')
+    expect(await db.session.count({ where: { userId: 'u2' } })).toBe(0)
+  })
+
+  it('d) un ADMIN ne peut pas retirer un rôle venu des rôles Discord : erreur claire, pas de succès sans effet', async () => {
+    const ROLE_EDITEUR = idDiscord(52)
+    const env = envTest({ ...serveur, DISCORD_EDITOR_ROLE_ID: ROLE_EDITEUR })
+    await creerUtilisateur(db, 1, 'OWNER')
+    await creerUtilisateur(db, 3, 'ADMIN')
+    await compte(2, 'EDITOR', [ROLE_EDITEUR])
+    const app = appTest(db, env)
+    const res = await app.request('/api/admin/utilisateurs/u2/role', { method: 'PATCH', headers: entetes('u3'), body: JSON.stringify({ role: null }) })
+    expect(res.status).toBe(409)
+    const corps = await res.json()
+    expect(corps.code).toBe('role_from_discord')
+    expect(corps.error).toMatch(/propriétaire/)
+    expect(corps.error).toMatch(/Discord/)
+    expect((await db.user.findUniqueOrThrow({ where: { id: 'u2' } })).role).toBe('EDITOR')
+    expect((await db.account.findUniqueOrThrow({ where: { id: 'a2' } })).discordRoles).not.toBeNull()
+    // Le propriétaire, lui, le peut.
+    const owner = await app.request('/api/admin/utilisateurs/u2/role', { method: 'PATCH', headers: entetes('u1'), body: JSON.stringify({ role: null }) })
+    expect((await owner.json()).role).toBe('USER')
+  })
+
+  it('relecture : synchronisation du rôle en échec à la connexion → session courte (24 h)', async () => {
+    await compte(5, 'ADMIN')
+    const erreurs = vi.spyOn(log, 'error').mockImplementation(() => {})
+    const transaction = vi.spyOn(db, '$transaction').mockRejectedValueOnce(new Error('base indisponible'))
+    try {
+      await connexion(envTest(discord), 'u5')
+    } finally {
+      transaction.mockRestore()
+      erreurs.mockRestore()
+    }
+    expect(await finSession('u5')).toBeLessThanOrEqual(Date.now() + JOUR)
+  })
+
+  it('relecture : recalculerRoles en échec au démarrage → journalisé, sans bloquer le démarrage', async () => {
+    await compte(5, 'ADMIN')
+    const erreurs = vi.spyOn(log, 'error').mockImplementation(() => {})
+    const lecture = vi.spyOn(db.user, 'findMany').mockRejectedValueOnce(new Error('base indisponible'))
+    try {
+      await expect(recalculerRoles(db, envTest())).resolves.toBe(0)
+      expect(erreurs).toHaveBeenCalled()
+    } finally {
+      lecture.mockRestore()
+      erreurs.mockRestore()
+    }
+  })
+
+  it('d) compte listé dans ADMIN_DISCORD_IDS : rétrogradation refusée avec un message clair', async () => {
+    const env = envTest({ ADMIN_DISCORD_IDS: idDiscord(2) })
+    await creerUtilisateur(db, 1, 'OWNER')
+    await compte(2, 'ADMIN')
+    const res = await appTest(db, env).request('/api/admin/utilisateurs/u2/role', { method: 'PATCH', headers: entetes('u1'), body: JSON.stringify({ role: null }) })
+    expect(res.status).toBe(409)
+    const corps = await res.json()
+    expect(corps.code).toBe('admin_from_env')
+    expect(corps.error).toContain('ADMIN_DISCORD_IDS')
+    expect((await db.user.findUniqueOrThrow({ where: { id: 'u2' } })).role).toBe('ADMIN')
+  })
+})
+
+describe('SEC-1 — secret Discord indéchiffrable (AUTH_SECRET changé, secrets.json perdu) : mode secours', () => {
+  const CODE_SECOURS = 'WXYZ-2345'
+  const NOUVEAUX = { ...SECRETS_TEST, authSecret: 'rotation-'.padEnd(48, 'y') }
+  const ancienSecret = () => chiffrer('a'.repeat(32), SECRETS_TEST.authSecret, USAGE_SECRET_DISCORD)
+
+  async function installe(secretDiscord: string | null = ancienSecret()) {
+    await creerUtilisateur(db, 1, 'OWNER')
+    await ecrireReglage(db, CLES.setupOwner, 'u1')
+    await ecrireReglage(db, CLES.siteUrl, 'http://localhost')
+    await ecrireReglage(db, CLES.discordClientId, idDiscord(70))
+    if (secretDiscord) await ecrireReglage(db, CLES.discordClientSecret, secretDiscord)
+  }
+
+  function appSecours(env = envTest(), secrets = NOUVEAUX) {
+    const auth = creerGestionnaireAuth(db, env, secrets)
+    return { auth, app: creerApp({ db, env, secrets, auth, sources: sourcesTest(), dossierStatique: null, dev: false, codeSecours: CODE_SECOURS }) }
+  }
+  const poster = (app: ReturnType<typeof appSecours>['app'], chemin: string, corps: unknown, extra: Record<string, string> = {}, ip = '192.0.2.20') =>
+    app.request(chemin, { method: 'POST', headers: entetes(undefined, extra), body: JSON.stringify(corps) }, socket(ip))
+  const cookieDe = (res: Response) => (res.headers.get('set-cookie') ?? '').split(';')[0]!
+
+  it('rouvre seulement l’étape Discord, avec le code de secours ; se referme une fois le secret ressaisi', async () => {
+    await installe()
+    const { app, auth } = appSecours()
+    expect(await auth.identifiants()).toBeNull()
+    expect((await app.request('/setup', {}, socket('192.0.2.20'))).status).toBe(200)
+
+    // Le code d'installation ne sert plus ; le code de secours, oui.
+    expect((await poster(app, '/api/setup/code', { code: 'ABCD-EFGH' })).status).toBe(403)
+    const code = await poster(app, '/api/setup/code', { code: CODE_SECOURS.toLowerCase() })
+    expect(code.status).toBe(200)
+    const cookie = cookieDe(code)
+    expect(await lireReglageTexte(db, CLES.siteUrl)).toBe('http://localhost')
+
+    // Ni premier propriétaire ni adresse : seule l'étape Discord est rouverte.
+    expect((await poster(app, '/api/setup/claim', {}, { cookie })).status).toBe(404)
+    expect((await poster(app, '/api/setup/discord', { clientId: idDiscord(71), clientSecret: 'b'.repeat(32) })).status).toBe(403)
+    const discord = await poster(app, '/api/setup/discord', { clientId: idDiscord(71), clientSecret: 'b'.repeat(32) }, { cookie })
+    expect(discord.status).toBe(200)
+    expect(await auth.identifiants()).toEqual({ clientId: idDiscord(71), clientSecret: 'b'.repeat(32), source: 'setup' })
+    const journal = await db.activityLog.findFirstOrThrow({ where: { entityId: 'discord' } })
+    expect(journal).toMatchObject({ actorLabel: 'secours' })
+
+    // Tant qu'aucune connexion n'a réussi, le mode reste ouvert : une ressaisie erronée se corrige.
+    const page = await app.request('/setup', { headers: { cookie } }, socket('192.0.2.20'))
+    expect(page.status).toBe(200)
+    expect(await page.text()).toContain('"secoursEnAttente":true')
+    const correction = await poster(app, '/api/setup/discord', { clientId: idDiscord(72), clientSecret: 'c'.repeat(32) }, { cookie })
+    expect(correction.status).toBe(200)
+    expect((await auth.identifiants())?.clientId).toBe(idDiscord(72))
+    expect((await poster(app, '/api/setup/claim', {}, { cookie })).status).toBe(404)
+
+    // Première connexion réussie : le mode est refermé.
+    const ctx = await (await auth.instance('http://localhost')).$context
+    await ctx.internalAdapter.createSession('u1')
+    expect((await app.request('/setup', {}, socket('192.0.2.20'))).status).toBe(404)
+    expect((await poster(app, '/api/setup/code', { code: CODE_SECOURS })).status).toBe(404)
+    expect((await poster(app, '/api/setup/discord', { clientId: idDiscord(73), clientSecret: 'd'.repeat(32) }, { cookie })).status).toBe(404)
+  })
+
+  it('essais du code de secours limités', async () => {
+    await installe()
+    const { app } = appSecours()
+    const statuts: number[] = []
+    for (let i = 0; i < 11; i++) statuts.push((await poster(app, '/api/setup/code', { code: 'MAUV-AISE' })).status)
+    expect(statuts.slice(0, 10).every((s) => s === 403)).toBe(true)
+    expect(statuts[10]).toBe(429)
+    expect((await poster(app, '/api/setup/code', { code: CODE_SECOURS })).status).toBe(429)
+  })
+
+  it('pas de mode secours si le secret se déchiffre, s’il est absent, ou si l’environnement fournit Discord', async () => {
+    await installe(chiffrer('a'.repeat(32), NOUVEAUX.authSecret, USAGE_SECRET_DISCORD))
+    expect((await appSecours().app.request('/setup')).status).toBe(404)
+    await db.setting.delete({ where: { key: CLES.discordClientSecret } })
+    expect((await appSecours().app.request('/setup')).status).toBe(404)
+    await ecrireReglage(db, CLES.discordClientSecret, ancienSecret())
+    expect((await appSecours(envTest({ DISCORD_CLIENT_ID: idDiscord(7), DISCORD_CLIENT_SECRET: 'c'.repeat(32) })).app.request('/setup')).status).toBe(404)
+    expect((await poster(appSecours(envTest({ DISCORD_CLIENT_ID: idDiscord(7), DISCORD_CLIENT_SECRET: 'c'.repeat(32) })).app, '/api/setup/code', { code: CODE_SECOURS })).status).toBe(404)
+  })
+
+  it('mode secours actif : modeSecoursActif le signale (journaux du démarrage)', async () => {
+    await installe()
+    expect(await modeSecoursActif(db, envTest(), creerGestionnaireAuth(db, envTest(), NOUVEAUX))).toBe(true)
+    expect(await modeSecoursActif(db, envTest(), creerGestionnaireAuth(db, envTest(), SECRETS_TEST))).toBe(false)
+  })
+})
+
+describe('Relecture — lecture des rôles Discord à la connexion (panne ≠ pas membre, FIC-4)', () => {
+  const reponse = (status: number, corps = '{}', entetesRes: Record<string, string> = {}) =>
+    (async () => new Response(corps, { status, headers: entetesRes })) as unknown as typeof fetch
+
+  it('404 ou 403 : pas membre, aucun rôle', async () => {
+    expect(await rolesDuMembre('jeton', idDiscord(50), reponse(404))).toEqual([])
+    expect(await rolesDuMembre('jeton', idDiscord(50), reponse(403))).toEqual([])
+  })
+
+  it('429, 5xx, délai dépassé, réponse trop grande ou illisible : erreur de lecture (null), pas une liste vide', async () => {
+    expect(await rolesDuMembre('jeton', idDiscord(50), reponse(429))).toBeNull()
+    expect(await rolesDuMembre('jeton', idDiscord(50), reponse(503))).toBeNull()
+    expect(await rolesDuMembre('jeton', idDiscord(50), (async () => { throw new DOMException('délai', 'TimeoutError') }) as unknown as typeof fetch)).toBeNull()
+    expect(await rolesDuMembre('jeton', idDiscord(50), reponse(200, JSON.stringify({ roles: [idDiscord(51)], x: 'a'.repeat(70_000) })))).toBeNull()
+    expect(await rolesDuMembre('jeton', idDiscord(50), reponse(200, 'pas du json'))).toBeNull()
+  })
+
+  it('redirections refusées, réponse lue avec une limite', async () => {
+    let options: RequestInit | undefined
+    const espion = (async (_url: string, o: RequestInit) => {
+      options = o
+      return new Response(JSON.stringify({ roles: [idDiscord(51), 'pas-un-id'] }), { status: 200 })
+    }) as unknown as typeof fetch
+    expect(await rolesDuMembre('jeton', idDiscord(50), espion)).toEqual([idDiscord(51)])
+    expect(options?.redirect).toBe('error')
+  })
+
+  it('panne de Discord à la connexion : les rôles déjà mémorisés sont gardés (pas de rétrogradation)', async () => {
+    const env = envTest({ DISCORD_CLIENT_ID: idDiscord(7), DISCORD_CLIENT_SECRET: 'c'.repeat(32), DISCORD_GUILD_ID: idDiscord(50), DISCORD_ADMIN_ROLE_ID: idDiscord(51) })
+    const g = creerGestionnaireAuth(db, env, SECRETS_TEST)
+    const options = (await g.instance('http://localhost')).options as { socialProviders: { discord: { getAccountFields: (t: { accessToken: string }) => Promise<Record<string, unknown>> } } }
+    const original = globalThis.fetch
+    globalThis.fetch = reponse(503)
+    try {
+      const champs = await options.socialProviders.discord.getAccountFields({ accessToken: 'jeton' })
+      expect(champs).not.toHaveProperty('discordRoles')
+    } finally {
+      globalThis.fetch = original
+    }
+  })
+})
+
+describe('Relecture FIC-1 — adresses non canoniques (casse, barres) : redirection 301, sans rendu ni cache', () => {
+  const sources = (compteur: Map<string, number>): SourcesRendu => ({
+    ...sourcesTest(),
+    rendu: async () => async (url) => {
+      compteur.set(url, (compteur.get(url) ?? 0) + 1)
+      return { html: `<title>${url}</title><main>${url}</main>`, status: url === '/404' ? 404 : 200 }
+    },
+  })
+
+  it('600 variantes de casse et de barres ne font pas grossir le cache des pages', async () => {
+    const compteur = new Map<string, number>()
+    const app = appTest(db, envTest(), sources(compteur))
+    await app.request('/mentions-legales')
+    const taille = tailleCacheSsr()
+    const base = 'mentions-legales'
+    for (let i = 0; i < 600; i++) {
+      const casse = [...base].map((ch, j) => ((i >> (j % 10)) & 1 ? ch.toUpperCase() : ch)).join('')
+      const variante = i % 3 === 0 ? `/${casse}/` : i % 3 === 1 ? `/${casse}//` : `//${casse}`
+      const res = await app.request(`http://localhost${variante}`)
+      if (variante !== '/mentions-legales') expect(res.status, variante).toBe(301)
+    }
+    expect(tailleCacheSsr()).toBe(taille)
+    expect([...compteur.values()].reduce((a, b) => a + b, 0)).toBe(1)
+  })
+
+  it('/CGU/?a=1 redirige vers /cgu?a=1 ; /REGLEMENT/x/y vers /reglement/x/y', async () => {
+    const app = appTest(db)
+    const r1 = await app.request('/CGU/?a=1')
+    expect(r1.status).toBe(301)
+    expect(r1.headers.get('location')).toBe('/cgu?a=1')
+    const r2 = await app.request('/REGLEMENT/x/y')
+    expect(r2.headers.get('location')).toBe('/reglement/x/y')
+  })
+
+  it.each(['//evil.example/', '//evil.example', '///evil.example/', '/\\evil.example/', '/%5Cevil.example/'])('%s : jamais de redirection vers un autre site', async (chemin) => {
+    const res = await appTest(db).request(`http://localhost${chemin}`)
+    const cible = res.headers.get('location')
+    if (cible) {
+      expect(cible).toMatch(/^\/(?![/\\])/)
+      expect(new URL(cible, 'http://localhost').host).toBe('localhost')
+    }
+  })
+
+  it('adresses canoniques, API et médias : pas de redirection', async () => {
+    const app = appTest(db)
+    expect((await app.request('/')).status).toBe(200)
+    expect((await app.request('/cgu')).status).toBe(200)
+    expect((await app.request('/api/health')).status).toBe(200)
+    expect((await app.request('/API/HEALTH')).status).not.toBe(301)
+    expect((await app.request('/uploads/ABC.webp')).status).toBe(404)
+  })
+})
+
+describe('Relecture FIC-1 — lettres encodées', () => {
+  it('/cg%55 (« /cgU ») redirige vers /cgu, sans rendu', async () => {
+    const res = await appTest(db).request('/cg%55')
+    expect(res.status).toBe(301)
+    expect(res.headers.get('location')).toBe('/cgu')
+  })
+
+  it('caractères non ASCII : redirection encodée, sans boucle', async () => {
+    const app = appTest(db)
+    const res = await app.request('/R%C3%A8gles')
+    expect(res.headers.get('location')).toBe('/r%C3%A8gles')
+    expect((await app.request('/r%C3%A8gles')).status).not.toBe(301)
   })
 })

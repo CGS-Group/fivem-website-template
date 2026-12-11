@@ -10,6 +10,11 @@ export const CLES = {
   siteUrl: 'site.url',
   /** Marqueur unique posé quand l'assistant a désigné le propriétaire. */
   setupOwner: 'setup.owner',
+  /**
+   * Mode secours : identifiants Discord ressaisis, aucune connexion réussie
+   * depuis (le mode reste ouvert pour corriger une erreur ; cf. setup.ts).
+   */
+  secoursEnAttente: 'setup.secoursEnAttente',
 } as const
 
 async function lireReglage<T = unknown>(db: Db, cle: string): Promise<T | null> {

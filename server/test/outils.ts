@@ -68,6 +68,7 @@ export function sourcesTest(compteur = { n: 0 }): SourcesRendu {
 export function authSimulee(db: Db): GestionnaireAuth {
   return {
     identifiants: async () => null,
+    etatSecretDiscord: async () => 'absent',
     invalider: () => {},
     instance: async () => {
       throw new Error('better-auth non utilisé dans ce test')

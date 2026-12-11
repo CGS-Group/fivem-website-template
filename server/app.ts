@@ -7,7 +7,7 @@ import { serveStatic } from '@hono/node-server/serve-static'
 import { getConnInfo } from '@hono/node-server/conninfo'
 import type { Db } from './db.ts'
 import type { Env } from './env.ts'
-import type { Secrets } from './secrets.ts'
+import { genererCodeInstallation, type Secrets } from './secrets.ts'
 import { HttpError, exigerRole, memeOrigine, validerOuEchouer, type AppEnv, type UtilisateurSession } from './http.ts'
 import { LimiteurDebit } from './rate-limit.ts'
 import { resoudreSiteUrl } from './site-url.ts'
@@ -19,7 +19,7 @@ import { entreesSitemap, robotsTxt, sitemapXml } from './seo.ts'
 import { creerAdresseSite } from './adresse-site.ts'
 import { routesReglementPublic } from './routes/reglement-public.ts'
 import { routesReglementAdmin } from './routes/reglement-admin.ts'
-import { purgerCachesReglement } from './regulations/cache.ts'
+import { lireSommaire, purgerCachesReglement } from './regulations/cache.ts'
 import { ActivityQuerySchema } from './regulations/schemas.ts'
 import { log } from './log.ts'
 import fs from 'node:fs/promises'
@@ -52,6 +52,8 @@ export interface DependancesApp {
   statutServeur?: FonctionStatutServeur
   /** Nombre de membres du Discord (tests : fonction simulée). */
   membresDiscord?: FonctionMembresDiscord
+  /** Code du mode secours (cf. setup.ts), affiché dans les journaux par main.ts ; tiré au hasard sinon. */
+  codeSecours?: string
 }
 
 const TAILLE_MAX_CORPS = 1024 * 1024
@@ -69,6 +71,21 @@ function ipDuProxy(entete: string | undefined): string | undefined {
   )
 }
 
+/**
+ * Forme canonique d'un chemin de page : minuscules, barres doublées réunies,
+ * sans barre finale (sauf « / »), « \\ » encodée. Commence toujours par une
+ * seule « / ».
+ */
+export function cheminCanonique(chemin: string): string {
+  const c = `/${chemin}`.toLowerCase().replace(/\\/g, '%5c').replace(/\/{2,}/g, '/')
+  return c.length > 1 && c.endsWith('/') ? c.slice(0, -1) : c
+}
+
+/** Encode pour un en-tête Location les caractères hors ASCII imprimable (« % » gardé tel quel). */
+function encoderChemin(chemin: string): string {
+  return Array.from(chemin, (ch) => (/^[\x21-\x7e]$/.test(ch) ? ch : encodeURIComponent(ch))).join('')
+}
+
 /** Message affiché après un retour d'erreur de Discord ou de better-auth. */
 function messageErreur(c: Context): string | null {
   return c.req.query('erreur') || c.req.query('error') ? 'La connexion avec Discord a échoué. Réessayez.' : null
@@ -79,7 +96,7 @@ export function creerApp(d: DependancesApp): Hono<AppEnv> {
   const app = new Hono<AppEnv>()
   const limiteur = new LimiteurDebit()
   const adresse = creerAdresseSite(db, env)
-  const setup = creerSetup({ db, env, secrets: d.secrets, auth, limiteur, adresse })
+  const setup = creerSetup({ db, env, secrets: d.secrets, auth, limiteur, adresse, codeSecours: d.codeSecours ?? genererCodeInstallation() })
   const contenu = creerServiceContenu(db)
   const sessionTest = creerSessionTest(db, env)
   const dossierMedias = path.join(env.dataDir, 'uploads')
@@ -305,6 +322,22 @@ export function creerApp(d: DependancesApp): Hono<AppEnv> {
   }
 
   // ─── Pages ─────────────────────────────────────────────────────────────────
+  // Adresse canonique : minuscules, sans barre finale ni barres doublées. Le
+  // routeur du site ignore la casse et les barres finales : sans cette
+  // redirection, « /CGU/ » ou « /cgu// » seraient rendues sous une autre clé
+  // et rempliraient le cache des pages (cf. server/securite.test.ts, FIC-1).
+  // Redirection 301 relative, sans rendu ; la cible commence toujours par une
+  // seule « / » (jamais vers un autre hôte).
+  app.use('*', async (c, next) => {
+    if (c.req.method !== 'GET' && c.req.method !== 'HEAD') return next()
+    // Chemin décodé (celui du rendu et de la clé de cache) : « /cg%55 » compte comme « /cgU ».
+    const chemin = c.req.path
+    if (/^\/(?:api|uploads)(?:\/|$)/i.test(chemin)) return next()
+    const canonique = cheminCanonique(chemin)
+    if (canonique === chemin) return next()
+    c.header('Cache-Control', 'public, max-age=3600')
+    return c.redirect(encoderChemin(canonique) + new URL(c.req.url).search, 301)
+  })
   // Empreinte (ETag) des pages : une page inchangée est revalidée par un 304
   // sans corps. Enregistré ici, ce middleware ne concerne que les pages.
   app.use('*', etag())
@@ -347,7 +380,8 @@ export function creerApp(d: DependancesApp): Hono<AppEnv> {
   const introuvable = (c: Context<AppEnv>) => page(c, '/404', { cache: true })
 
   app.get('/setup', async (c) => {
-    if (await setup.installationTerminee()) return introuvable(c)
+    // Après l'installation, l'assistant ne rouvre qu'en mode secours (étape Discord seule).
+    if ((await setup.installationTerminee()) && !(await setup.modeSecours())) return introuvable(c)
     return page(c, '/setup', { cache: false, setup: await setup.etat(c, messageErreur(c)) })
   })
 
@@ -357,6 +391,7 @@ export function creerApp(d: DependancesApp): Hono<AppEnv> {
       user: user ? { id: user.id, name: user.name, image: user.image, role: user.role } : null,
       discordConfigured: Boolean(await auth.identifiants()),
       setupOpen: !(await setup.installationTerminee()),
+      discordSecours: await setup.modeSecours(),
       error: messageErreur(c),
     }
   }
@@ -379,8 +414,29 @@ export function creerApp(d: DependancesApp): Hono<AppEnv> {
   app.get('/admin', pageAdmin)
   app.get('/admin/*', pageAdmin)
 
+  /**
+   * Faux si l'adresse est une page du règlement (/reglement/<catégorie> ou
+   * /reglement/<catégorie>/<page>) qui n'existe pas parmi les pages publiées
+   * (sommaire en cache) : elle reçoit alors la page 404, rangée dans le petit
+   * cache d'erreurs, et une rafale d'adresses inventées ne chasse plus les
+   * vraies pages du cache (cf. server/securite.test.ts, FIC-1).
+   */
+  async function reglementPublie(chemin: string): Promise<boolean> {
+    const m = /^\/reglement\/(.+)$/i.exec(chemin)
+    if (!m) return true
+    const segments = m[1]!.split('/')
+    if (segments.at(-1) === '') segments.pop()
+    if (segments.length === 0 || segments.length > 2 || segments.some((s) => !s)) return false
+    const [categorie, pageReglement] = segments
+    const sommaire = await lireSommaire(db)
+    return sommaire.some((e) => e.categorySlug === categorie && (pageReglement === undefined || e.slug === pageReglement))
+  }
+
   // Toutes les autres adresses : pages publiques (404 rendue par le site).
-  app.get('*', (c) => page(c, c.req.path, { cache: true }))
+  app.get('*', async (c) => {
+    if (!(await reglementPublie(c.req.path))) return introuvable(c)
+    return page(c, c.req.path, { cache: true })
+  })
 
   return app
 }

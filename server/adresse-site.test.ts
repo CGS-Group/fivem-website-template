@@ -124,7 +124,7 @@ describe('réglage dans l\'administration', () => {
       body: JSON.stringify({ siteUrl }),
     })
 
-  it('un ADMIN lit et modifie l\'adresse, journalisée ; les liens suivent aussitôt', async () => {
+  it('un ADMIN lit l\'adresse ; le propriétaire la modifie, journalisée ; les liens suivent aussitôt', async () => {
     await installer('https://mon-serveur.test')
     await creerUtilisateur(db, 2, 'ADMIN')
     const app = appTest(db)
@@ -134,15 +134,16 @@ describe('réglage dans l\'administration', () => {
       enregistree: 'https://mon-serveur.test',
       depuisEnv: false,
       callbackDiscord: 'https://mon-serveur.test/api/auth/callback/discord',
+      modifiable: false,
     })
 
-    const res = await modifier(app, 'u2', 'https://Nouveau.test/')
+    const res = await modifier(app, 'u1', 'https://Nouveau.test/')
     expect(res.status).toBe(200)
     expect((await res.json()).actuelle).toBe('https://nouveau.test')
     expect(await lireReglageTexte(db, CLES.siteUrl)).toBe('https://nouveau.test')
     expect(await robots(app)).toContain('https://nouveau.test/sitemap.xml')
     const journal = await db.activityLog.findFirst({ where: { entityId: 'site.url' } })
-    expect(journal?.userId).toBe('u2')
+    expect(journal?.userId).toBe('u1')
   })
 
   it('refuse un EDITOR, une adresse invalide et une adresse fixée par SITE_URL', async () => {
@@ -152,12 +153,13 @@ describe('réglage dans l\'administration', () => {
     const app = appTest(db)
     expect((await lire(app, 'u2')).status).toBe(403)
     expect((await modifier(app, 'u2', 'https://autre.test')).status).toBe(403)
-    expect((await modifier(app, 'u3', 'https://autre.test/chemin')).status).toBe(422)
-    expect((await modifier(app, 'u3', 'ftp://autre.test')).status).toBe(422)
+    expect((await modifier(app, 'u3', 'https://mon-serveur.test')).status).toBe(403)
+    expect((await modifier(app, 'u1', 'https://autre.test/chemin')).status).toBe(422)
+    expect((await modifier(app, 'u1', 'ftp://autre.test')).status).toBe(422)
     expect(await lireReglageTexte(db, CLES.siteUrl)).toBe('https://mon-serveur.test')
 
     const avecEnv = appTest(db, envTest({ SITE_URL: 'https://officiel.test' }))
-    expect((await modifier(avecEnv, 'u3', 'https://autre.test', 'https://officiel.test')).status).toBe(409)
+    expect((await modifier(avecEnv, 'u1', 'https://officiel.test', 'https://officiel.test')).status).toBe(409)
     expect((await (await lire(avecEnv, 'u3')).json()).depuisEnv).toBe(true)
   })
 })

@@ -1,6 +1,10 @@
 // Adresse publique du site (réglage « site.url ») : lue par tout ADMIN,
-// modifiable par un ADMIN tant que SITE_URL n'est pas fournie par
-// l'environnement (qui prime). Chaque changement est journalisé.
+// modifiable par le propriétaire (OWNER) seul, tant que SITE_URL n'est pas
+// fournie par l'environnement (qui prime). Après un changement, les écritures
+// ne sont acceptées que depuis la nouvelle adresse (contrôle d'origine) : un
+// ADMIN ne peut donc pas basculer le site vers une origine qu'il contrôle et
+// bloquer le propriétaire. En cas d'erreur, SITE_URL permet de reprendre la
+// main. Chaque changement est journalisé.
 import { Hono } from 'hono'
 import { z } from 'zod'
 import type { Db } from '../db.ts'
@@ -8,6 +12,7 @@ import type { Env } from '../env.ts'
 import { journaliser } from '../audit.ts'
 import { normaliserAdresse, type AdresseSite } from '../adresse-site.ts'
 import { HttpError, exigerRole, lireCorps, utilisateur, type AppEnv } from '../http.ts'
+import type { Role } from '../roles.ts'
 
 const CorpsAdresse = z.object({ siteUrl: z.string().trim().min(1).max(300) })
 
@@ -20,21 +25,24 @@ export interface VueAdresse {
   depuisEnv: boolean
   /** URL de redirection à déclarer dans l'application Discord. */
   callbackDiscord: string
+  /** Le compte connecté peut enregistrer l'adresse (propriétaire, sans SITE_URL). */
+  modifiable: boolean
 }
 
 export function routesAdresseAdmin(db: Db, env: Env, adresse: AdresseSite, apresEcriture: () => void) {
   const app = new Hono<AppEnv>()
 
-  const vue = async (actuelle: string): Promise<VueAdresse> => ({
+  const vue = async (actuelle: string, role: Role): Promise<VueAdresse> => ({
     actuelle,
     enregistree: await adresse.reglage(),
     depuisEnv: Boolean(env.SITE_URL),
     callbackDiscord: `${actuelle}/api/auth/callback/discord`,
+    modifiable: !env.SITE_URL && role === 'OWNER',
   })
 
-  app.get('/', exigerRole('ADMIN'), async (c) => c.json(await vue(c.var.siteUrl)))
+  app.get('/', exigerRole('ADMIN'), async (c) => c.json(await vue(c.var.siteUrl, (await utilisateur(c)).role)))
 
-  app.put('/', exigerRole('ADMIN'), async (c) => {
+  app.put('/', exigerRole('OWNER'), async (c) => {
     if (env.SITE_URL) {
       throw new HttpError(409, 'L\'adresse est fixée par la variable d\'environnement SITE_URL', 'site_url_from_env')
     }
@@ -57,7 +65,7 @@ export function routesAdresseAdmin(db: Db, env: Env, adresse: AdresseSite, apres
       userId: u.id,
       details: { de: avant, vers: origine },
     })
-    return c.json(await vue(origine))
+    return c.json(await vue(origine, u.role))
   })
 
   return app

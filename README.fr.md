@@ -117,7 +117,7 @@ L'administration utilise « Se connecter avec Discord ». Il faut une applicatio
 3. Sur le même onglet, copiez le **Client ID**, puis cliquez sur **Reset Secret** et copiez le **Client Secret**.
 4. Collez les deux à l'étape 2 de l'assistant `/setup`. Le secret est enregistré chiffré dans la base.
 
-L'URL de redirection doit correspondre à l'adresse du site **au caractère près** (`https`, domaine, sans barre finale). Si vous changez de domaine plus tard, ajoutez la nouvelle URL dans le portail Discord et mettez à jour l'adresse dans **Administration › Réglages du site**.
+L'URL de redirection doit correspondre à l'adresse du site **au caractère près** (`https`, domaine, sans barre finale). Si vous changez de domaine plus tard, ajoutez la nouvelle URL dans le portail Discord et mettez à jour l'adresse dans **Administration › Réglages du site** (propriétaire seulement).
 
 ## Premier lancement et code d'installation
 
@@ -133,7 +133,7 @@ L'URL de redirection doit correspondre à l'adresse du site **au caractère prè
 
 Ensuite, `/setup` est fermé définitivement et l'administration est sur `/admin`.
 
-**Adresse du site.** L'adresse utilisée pendant l'installation (par exemple `https://jouer.mon-serveur.fr`) est enregistrée et sert ensuite aux liens absolus, au sitemap et à l'URL de redirection Discord. Lancez donc l'assistant depuis l'adresse définitive (votre domaine en HTTPS, pas l'IP du serveur). Elle reste modifiable dans **Administration › Réglages du site**, sauf si `SITE_URL` est définie (la variable prime toujours).
+**Adresse du site.** L'adresse utilisée pendant l'installation (par exemple `https://jouer.mon-serveur.fr`) est enregistrée et sert ensuite aux liens absolus, au sitemap et à l'URL de redirection Discord. Lancez donc l'assistant depuis l'adresse définitive (votre domaine en HTTPS, pas l'IP du serveur). Le propriétaire peut la modifier ensuite dans **Administration › Réglages du site** (puis continuer depuis la nouvelle adresse), sauf si `SITE_URL` est définie (la variable prime toujours, et permet de reprendre la main après une adresse erronée).
 
 ## Personnaliser le site
 

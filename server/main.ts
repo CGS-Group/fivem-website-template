@@ -6,12 +6,12 @@ import path from 'node:path'
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http'
 import { getRequestListener } from '@hono/node-server'
 import { EnvError, loadEnv } from './env.ts'
-import { chargerSecrets } from './secrets.ts'
+import { chargerSecrets, genererCodeInstallation } from './secrets.ts'
 import { ouvrirBase } from './db.ts'
 import { appliquerMigrations, cheminBase, sauvegarderBase } from './migrate.ts'
-import { creerGestionnaireAuth } from './auth.ts'
+import { creerGestionnaireAuth, recalculerRoles } from './auth.ts'
 import { creerApp } from './app.ts'
-import { installationTerminee, modeSetup } from './setup.ts'
+import { etatSecours, installationTerminee, modeSetup } from './setup.ts'
 import { CLES, lireReglageTexte } from './settings.ts'
 import type { SourcesRendu } from './ssr.ts'
 import { log } from './log.ts'
@@ -53,11 +53,17 @@ export async function demarrer(opts: OptionsDemarrage): Promise<Server> {
   appliquerMigrations(opts.racine, databaseUrl)
 
   const db = await ouvrirBase(databaseUrl)
+  // Rôles recalculés avec la configuration courante (ID retiré de
+  // ADMIN_DISCORD_IDS…) : un rôle qui baisse ferme les sessions du compte.
+  const rolesModifies = await recalculerRoles(db, env)
+  if (rolesModifies > 0) log.info(`Rôles recalculés au démarrage : ${rolesModifies} compte(s) modifié(s)`)
   const auth = creerGestionnaireAuth(db, env, secrets)
 
   const serveur = createServer()
   const { sources, intermediaire } = await opts.sources(serveur)
-  const app = creerApp({ db, env, secrets, auth, sources, dossierStatique: opts.dossierStatique, dev: opts.dev })
+  // Code du mode secours : tiré à chaque démarrage, jamais écrit sur le disque.
+  const codeSecours = genererCodeInstallation()
+  const app = creerApp({ db, env, secrets, auth, sources, dossierStatique: opts.dossierStatique, dev: opts.dev, codeSecours })
   const ecouteur = getRequestListener(app.fetch)
   serveur.on('request', (req, res) => {
     if (intermediaire) intermediaire(req, res, () => void ecouteur(req, res))
@@ -77,6 +83,21 @@ export async function demarrer(opts: OptionsDemarrage): Promise<Server> {
     log.warn(
       'Adresse du site non enregistrée : elle est déduite de chaque requête (en-tête Host). Renseignez-la dans Administration > Réglages du site, ou définissez SITE_URL.',
     )
+  }
+  const secours = await etatSecours(db, env, auth)
+  if (secours) {
+    log.warn('')
+    if (secours === 'ouvert') {
+      log.warn('MODE SECOURS : le secret de l\'application Discord enregistré ne peut plus être déchiffré')
+      log.warn('(AUTH_SECRET a changé, ou secrets.json a été perdu). Plus personne ne peut se connecter.')
+      log.warn('  Ouvrez /setup et ressaisissez le Client ID et le Client Secret de l\'application Discord.')
+    } else {
+      log.warn('MODE SECOURS toujours ouvert : identifiants Discord ressaisis, aucune connexion réussie depuis.')
+      log.warn('  Essayez de vous connecter ; en cas d\'erreur, ressaisissez-les dans /setup.')
+    }
+    log.warn(`  Code de secours : ${codeSecours}`)
+    log.warn('  Ou bien fournissez DISCORD_CLIENT_ID et DISCORD_CLIENT_SECRET par l\'environnement.')
+    log.warn('')
   }
   if (!installee) {
     const discord = await auth.identifiants().catch(() => null)

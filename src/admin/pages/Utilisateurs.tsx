@@ -31,11 +31,13 @@ export default function Utilisateurs({ user }: { user: UtilisateurVue }) {
 
   const changer = async (c: Compte, valeur: string) => {
     setEnvoi(c.id)
-    const r = await requete<Compte>('PATCH', `/api/admin/utilisateurs/${c.id}/role`, { role: valeur || null })
+    const r = await requete<Compte & { avertissement?: string }>('PATCH', `/api/admin/utilisateurs/${c.id}/role`, { role: valeur || null })
     setEnvoi(null)
     if (!r.ok || !r.data) return toast(r.erreur ?? 'Changement impossible', 'erreur')
     setModifs((m) => ({ ...m, [c.id]: r.data! }))
     toast(`${c.nom} : ${LIBELLES_ROLES[r.data.role]}.`, 'succes')
+    // Rôle venu du serveur Discord : effet immédiat, mais pas durable.
+    if (r.data.avertissement) toast(r.data.avertissement, 'info')
   }
 
   return (

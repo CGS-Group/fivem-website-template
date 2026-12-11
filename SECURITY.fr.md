@@ -39,8 +39,12 @@ puis reconstruction de sa propre image).
   utilisée pour l'assistant `/setup` (lancez-le depuis votre domaine en
   HTTPS). Ensuite, liens canoniques, sitemap, URL de retour de Discord et
   contrôle d'origine n'utilisent plus l'en-tête `Host` envoyé par le client.
-  Elle est modifiable par un ADMIN dans les réglages ; **`SITE_URL`**
-  (ex. `https://mon-serveur.fr`), si elle est définie, prime toujours.
+  Seul le propriétaire (OWNER) peut la modifier dans les réglages (un ADMIN
+  ne peut pas basculer le site vers une origine qu'il contrôle et bloquer le
+  propriétaire) ; ensuite, les écritures ne sont acceptées que depuis la
+  nouvelle adresse. **`SITE_URL`** (ex. `https://mon-serveur.fr`), si elle
+  est définie, prime toujours et permet de reprendre la main après une
+  adresse erronée.
 - En HTTPS, les cookies de session sont `Secure` (préfixe `__Secure-`),
   `HttpOnly` et `SameSite=Lax`, et l'en-tête HSTS est envoyé
   (`max-age=31536000`). Ajoutez `includeSubDomains` ou `preload` dans votre
@@ -65,7 +69,8 @@ puis reconstruction de sa propre image).
 - Le **code d'installation** n'est affiché que dans les journaux du serveur :
   ne partagez pas ces journaux tant que `/setup` n'est pas terminé.
 - Terminez l'installation juste après le premier démarrage. Une fois le
-  propriétaire désigné, `/setup` n'existe plus, définitivement.
+  propriétaire désigné, `/setup` n'existe plus, définitivement, hors mode
+  secours ci-dessous (étape « application Discord » seule).
 - Ne définissez jamais `NODE_ENV=test` en production (connexion simulée des
   tests automatisés ; elle reste de toute façon fermée hors boucle locale).
 
@@ -79,8 +84,24 @@ puis reconstruction de sa propre image).
   sauvegardes comme des secrets : `secrets.json` permet de signer des
   sessions et de déchiffrer le secret de l'application Discord.
 - `AUTH_SECRET` peut être fourni par l'environnement (gestionnaire de
-  secrets) : il n'est alors jamais écrit sur le disque. Le changer déconnecte
-  tout le monde et oblige à ressaisir le secret Discord dans `/setup`.
+  secrets) : il n'est alors jamais écrit sur le disque. Le changer (ou perdre
+  `secrets.json`) déconnecte tout le monde, et le secret de l'application
+  Discord enregistré ne se déchiffre plus : plus personne ne peut se
+  connecter. Le serveur démarre alors en **mode secours** : il affiche dans
+  ses journaux un **code de secours** (tiré à chaque démarrage, jamais écrit
+  sur le disque ; même format et mêmes protections que le code
+  d'installation : essais limités, comparaison à temps constant), et `/setup`
+  rouvre **uniquement** son étape « application Discord », pour ressaisir le
+  Client ID et le Client Secret, rechiffrés avec le secret du moment. Rien
+  d'autre n'est rouvert (ni désignation du propriétaire, ni adresse du site).
+  Après la ressaisie, le mode reste ouvert (même code, mêmes limites) tant
+  qu'aucune connexion Discord n'a réussi, pour corriger une erreur ; il se
+  referme à la première session créée. La ressaisie est inscrite au journal
+  d'activité. Ne partagez pas les journaux
+  tant que le mode secours est ouvert.
+- Autre possibilité : fournir `DISCORD_CLIENT_ID` et `DISCORD_CLIENT_SECRET`
+  par l'environnement. Ils priment sur les valeurs enregistrées, et le mode
+  secours reste fermé.
 - Le serveur tourne sous un utilisateur non root (`node`, uid 1000) ; seul
   `/data` est inscriptible. Le point d'entrée de l'image démarre en root le
   seul temps de rendre `/data` à cet utilisateur (sans suivre les liens
@@ -91,7 +112,24 @@ puis reconstruction de sa propre image).
 - Donnez le rôle ADMIN avec parcimonie : un ADMIN gère les réglages et les
   rôles EDITOR. Seul un propriétaire (OWNER) nomme ou retire un ADMIN, et le
   dernier propriétaire ne peut pas être retiré.
-- Retirer les droits d'un compte ferme immédiatement ses sessions.
+- Les rôles sont recalculés à chaque connexion et à chaque démarrage du
+  serveur, avec la configuration du moment (`ADMIN_DISCORD_IDS`, rôles du
+  serveur Discord). Sans aucune source automatique, le rôle d'un compte est
+  celui donné dans **Administration › Utilisateurs**. Dès que le rôle d'un
+  compte baisse (dans l'administration, à la connexion ou au démarrage), ses
+  sessions sont fermées.
+- Les sessions ont une durée de vie absolue et ne sont jamais prolongées :
+  7 jours, ou 24 h quand le rôle vient des rôles du serveur Discord (lus
+  seulement à la connexion). Un rôle retiré sur Discord cesse donc de
+  compter dans les 24 h.
+- Pour retirer un rôle tout de suite, le propriétaire rétrograde le compte
+  dans **Administration › Utilisateurs** : les rôles du serveur Discord
+  mémorisés à sa dernière connexion sont oubliés et ses sessions sont
+  fermées. L'effet est immédiat sur les sessions, mais pas durable : les
+  rôles sont relus à la prochaine connexion, et le rôle revient si le membre
+  l'a toujours sur Discord. Pour un retrait durable, retirez le rôle sur
+  Discord. Un compte listé dans `ADMIN_DISCORD_IDS` ne se
+  rétrograde pas là : retirez-le de la variable et redémarrez le serveur.
 
 ## Mesures en place
 

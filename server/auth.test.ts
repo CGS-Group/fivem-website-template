@@ -16,11 +16,11 @@ beforeEach(async () => {
 afterEach(async () => fermer())
 
 describe('routes better-auth exposées', () => {
-  it('n\'ouvre que la connexion Discord, la déconnexion et la session', () => {
+  it('n\'ouvre que la connexion Discord et la déconnexion', () => {
     expect(routeAuthAutorisee('POST', '/api/auth/sign-in/social')).toBe(true)
     expect(routeAuthAutorisee('POST', '/api/auth/sign-out')).toBe(true)
     expect(routeAuthAutorisee('GET', '/api/auth/callback/discord')).toBe(true)
-    expect(routeAuthAutorisee('GET', '/api/auth/get-session')).toBe(true)
+    expect(routeAuthAutorisee('GET', '/api/auth/get-session')).toBe(false)
     expect(routeAuthAutorisee('POST', '/api/auth/sign-up/email')).toBe(false)
     expect(routeAuthAutorisee('POST', '/api/auth/update-user')).toBe(false)
     expect(routeAuthAutorisee('GET', '/api/auth/list-accounts')).toBe(false)
@@ -131,11 +131,16 @@ describe('recalcul du rôle à la connexion', () => {
     expect(await db.activityLog.count()).toBe(0)
   })
 
-  it('sans source de rôles configurée, conserve le rôle existant', async () => {
+  it('sans source de rôles configurée, le rôle donné à la main reste, un rôle venu d\'une source retirée tombe', async () => {
     await creerUtilisateur(db, 4, 'EDITOR')
+    await db.user.update({ where: { id: 'u4' }, data: { manualRole: 'EDITOR' } })
     await compte(4)
     await synchroniserRole(db, envTest(), 'u4')
     expect(await role(4)).toBe('EDITOR')
     expect((await db.user.findUniqueOrThrow({ where: { id: 'u4' } })).discordId).toBe(idDiscord(4))
+    await creerUtilisateur(db, 5, 'ADMIN')
+    await compte(5)
+    await synchroniserRole(db, envTest(), 'u5')
+    expect(await role(5)).toBe('USER')
   })
 })

@@ -2,6 +2,19 @@
 
 All notable changes to this project are documented here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Security
+
+- Roles: a role removed from `ADMIN_DISCORD_IDS` or on the Discord server no longer stays active. Roles are recomputed at every server start (without any automatic source, the effective role is the one given in the admin panel); sessions now have an absolute lifetime (7 days, 24 hours when the role comes from the Discord server roles) and are never extended; sessions are closed whenever an account's role goes down (admin panel, login or startup). An owner's demotion now takes effect immediately on the sessions even for a role coming from the Discord server roles (the saved roles are cleared); it is not permanent, since the roles are read again at the next login: for a permanent removal, remove the role on Discord (the API response and the admin screen say so); an account listed in `ADMIN_DISCORD_IDS` cannot be demoted from the admin panel and the error says to remove it from the variable. An ADMIN trying to lower a role that comes from the Discord server roles gets a clear error instead of a success without effect.
+- Site address: only the owner can change it (an ADMIN could switch the site to an origin they control and lock the owner out). The admin screen asks for confirmation before saving an address other than the one in use; `SITE_URL` still wins and lets you take back control.
+- Recovery mode: after an `AUTH_SECRET` change or the loss of `secrets.json`, the Discord application secret can no longer be decrypted. The server now prints a recovery code in its logs and reopens only the "Discord application" step of `/setup` (no owner claim, no address). After the re-entry it stays open until a Discord login succeeds (a wrong entry can be corrected), then closes.
+- Rules: `/reglement/<category>` and `/reglement/<category>/<page>` answer 404 when the published category or page does not exist, so made-up addresses no longer evict real pages from the page cache. Page addresses that are not canonical (uppercase letters, trailing or doubled slashes) are redirected (301) to their canonical form, without rendering or caching. Reading the Discord roles at login: an outage (rate limit, server error, timeout) keeps the roles already saved instead of removing them; redirects are refused and the response size is capped.
+- Content links: one shared rule for writing and rendering the rules and legal pages. A relative link can no longer contain `\`, spaces or control characters, nor start with `//`. Invalid links already saved are rendered as plain text (a legal page no longer fails to render).
+- An ADMIN can no longer give a manual role that would make an account's effective role ADMIN.
+- `GET /api/auth/get-session` is no longer exposed (unused, it returned the session token to page scripts).
+- Simulated test login: the return address is limited to paths of the site.
+
 ## [1.0.2] - 2026-12-06
 
 ### Changed

@@ -1,5 +1,14 @@
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
+// Module virtuel fourni par Vite au build : vide ici (rendu des pages sans images fournies).
+vi.mock('virtual:images-fournies', () => ({ IMAGES: {} }))
+import { createElement } from 'react'
+import { renderToString } from 'react-dom/server'
+import { StaticRouter } from 'react-router'
 import { assainirDocument, assainirEmbed, assainirHref, LIMITES } from './sanitize.ts'
+import { lienValide } from '../../src/content/schemas.ts'
+import { lienSur } from '../../src/lib/liens.ts'
+import { RegulationContent } from '../../src/lib/regulationRenderer.tsx'
+import { LegalContent } from '../../src/lib/legalRenderer.tsx'
 
 const doc = (...content: unknown[]) => ({ type: 'doc' as const, content })
 const texte = (text: string, marks?: unknown[]) => ({ type: 'text', text, ...(marks ? { marks } : {}) })
@@ -71,5 +80,64 @@ describe('assainissement des documents Tiptap', () => {
     expect(propre).not.toContain('fond')
     const long = assainirDocument(doc({ type: 'paragraph', content: [texte('a'.repeat(LIMITES.texte + 500))] }))
     expect(long.content[0]!.content![0]!.text).toHaveLength(LIMITES.texte)
+  })
+})
+
+// ─── INJ-1 à INJ-3 (audit de défense du 11/12/2026) ──────────────────────────
+const SITE = 'https://mon-serveur.fr'
+/** Liens « internes » que le navigateur résout vers un autre site. */
+const VECTEURS = ['/\\evil.example/login', '/\t/evil.example/login', '/\n/evil.example/login', '/ /evil.example', '/\u0000/evil.example', '//evil.example/x']
+const docLien = (href: string) => doc({ type: 'paragraph', content: [texte('Lien interne', [{ type: 'link', attrs: { href } }])] })
+const hrefRendu = (html: string) => html.match(/<a [^>]*href="([^"]*)"[^>]*>Lien interne/)?.[1]
+const rendreLegal = (document: unknown) =>
+  renderToString(createElement(StaticRouter, { location: '/cgu' }, createElement(LegalContent, { document: document as never, variables: {} })))
+
+describe('INJ-1 — un lien relatif ne sort jamais du site (une seule règle de lien)', () => {
+  it.each(VECTEURS)('%j : refusé par lienSur et assainirHref (comme par lienValide)', (v) => {
+    // lienValide (champs du site) refuse déjà ces liens, sauf le caractère NUL
+    // (sans effet dans un href : le navigateur ne retire que tabulations et retours à la ligne).
+    if (!v.includes('\u0000')) expect(lienValide(v)).toBe(false)
+    expect(lienSur(v)).toBeNull()
+    expect(assainirHref(v)).toBeNull()
+  })
+
+  it.each(VECTEURS)('%j : retiré à l’écriture (profils règlement et légal)', (v) => {
+    for (const profil of ['reglement', 'legal'] as const) {
+      expect(assainirDocument(docLien(v), profil).content[0]!.content![0]!.marks).toBeUndefined()
+    }
+  })
+
+  it('les liens sûrs restent acceptés', () => {
+    for (const v of ['/reglement', '/reglement/general#sanctions', '#ancre', '?q=1', 'https://exemple.fr/a', 'mailto:contact@exemple.fr']) {
+      expect(lienSur(v), v).not.toBeNull()
+    }
+  })
+})
+
+describe('INJ-2 — page légale : un lien invalide déjà en base devient du texte, sans casser le rendu', () => {
+  it.each(VECTEURS)('%j : texte simple, pas de lien', (v) => {
+    let html = ''
+    expect(() => (html = rendreLegal(docLien(v)))).not.toThrow()
+    expect(html).toContain('Lien interne')
+    expect(hrefRendu(html)).toBeUndefined()
+  })
+
+  it('un lien interne valide reste un lien', () => {
+    expect(hrefRendu(rendreLegal(docLien('/reglement')))).toBe('/reglement')
+  })
+})
+
+describe('INJ-3 — rendu du règlement : même règle que l’écriture', () => {
+  it.each(VECTEURS)('%j (contenu non assaini en base) : pas de lien', (v) => {
+    const html = renderToString(createElement(RegulationContent, { doc: docLien(v) as never }))
+    expect(html).toContain('Lien interne')
+    expect(hrefRendu(html)).toBeUndefined()
+  })
+
+  it('rendu inchangé pour les liens valides', () => {
+    const rendre = (href: string) => hrefRendu(renderToString(createElement(RegulationContent, { doc: docLien(href) as never })))
+    expect(rendre('/reglement/general')).toBe('/reglement/general')
+    expect(rendre('https://exemple.fr/a')).toBe('https://exemple.fr/a')
+    expect(new URL(rendre('/reglement')!, SITE).host).toBe('mon-serveur.fr')
   })
 })
