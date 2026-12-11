@@ -112,7 +112,7 @@ export function refusChangementRole(p: {
   nombreOwners: number
 }): RefusChangementRole | null {
   if (!aLeRole(p.acteur, 'ADMIN')) return { status: 403, message: 'Droits insuffisants' }
-  const sensibles: (Role | null)[] = [p.cible, p.cibleManuel, p.nouveau]
+  const sensibles: (Role | null)[] = [p.cible, p.cibleManuel, p.nouveau, p.resultat]
   if (p.acteur !== 'OWNER' && sensibles.some((r) => r === 'ADMIN' || r === 'OWNER')) {
     return { status: 403, message: 'Seul un propriétaire peut nommer ou retirer un administrateur' }
   }

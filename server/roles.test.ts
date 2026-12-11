@@ -87,6 +87,8 @@ describe('rôle donné à la main', () => {
     expect(refusChangementRole({ ...base, acteur: 'ADMIN', cible: 'EDITOR', cibleManuel: 'ADMIN', nouveau: null, resultat: 'USER' })?.status).toBe(403)
     expect(refusChangementRole({ ...base, acteur: 'ADMIN', cible: 'OWNER', nouveau: 'EDITOR', resultat: 'EDITOR' })?.status).toBe(403)
     expect(refusChangementRole({ ...base, acteur: 'OWNER', cible: 'USER', nouveau: 'ADMIN', resultat: 'ADMIN' })).toBeNull()
+    // AUTH-2 : le rôle effectif qui résulterait du changement compte aussi.
+    expect(refusChangementRole({ ...base, acteur: 'ADMIN', cible: 'USER', nouveau: 'EDITOR', resultat: 'ADMIN' })?.status).toBe(403)
     expect(refusChangementRole({ ...base, acteur: 'OWNER', cible: 'OWNER', nouveau: 'ADMIN', resultat: 'ADMIN' })).toBeNull()
   })
 

@@ -543,3 +543,19 @@ describe('S13 — images : bombe de décompression', () => {
     }
   })
 })
+
+// ─── Lot A de l'audit de défense du 11/12/2026 ───────────────────────────────
+describe('AUTH-2 — un ADMIN ne produit jamais un rôle effectif ADMIN', () => {
+  it('compte listé dans ADMIN_DISCORD_IDS, pas encore reconnecté : un ADMIN ne peut pas lui donner un rôle', async () => {
+    const env = envTest({ ADMIN_DISCORD_IDS: idDiscord(9) })
+    await creerUtilisateur(db, 3, 'ADMIN')
+    await creerUtilisateur(db, 9, 'USER')
+    const res = await appTest(db, env).request('/api/admin/utilisateurs/u9/role', {
+      method: 'PATCH',
+      headers: entetes('u3'),
+      body: JSON.stringify({ role: 'EDITOR' }),
+    })
+    expect(res.status).toBe(403)
+    expect((await db.user.findUniqueOrThrow({ where: { id: 'u9' } })).role).toBe('USER')
+  })
+})
