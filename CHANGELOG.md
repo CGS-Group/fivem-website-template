@@ -4,6 +4,8 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ## [Unreleased]
 
+## [1.1.0] - 2026-12-11
+
 ### Security
 
 - Roles: a role removed from `ADMIN_DISCORD_IDS` or on the Discord server no longer stays active. Roles are recomputed at every server start (without any automatic source, the effective role is the one given in the admin panel); sessions now have an absolute lifetime (7 days, 24 hours when the role comes from the Discord server roles) and are never extended; sessions are closed whenever an account's role goes down (admin panel, login or startup). An owner's demotion now takes effect immediately on the sessions even for a role coming from the Discord server roles (the saved roles are cleared); it is not permanent, since the roles are read again at the next login: for a permanent removal, remove the role on Discord (the API response and the admin screen say so); an account listed in `ADMIN_DISCORD_IDS` cannot be demoted from the admin panel and the error says to remove it from the variable. An ADMIN trying to lower a role that comes from the Discord server roles gets a clear error instead of a success without effect.
@@ -75,6 +77,7 @@ First public release.
 - `docker-compose.yml`, `docker-compose.caddy.yml` (automatic HTTPS), `install.sh` for Debian/Ubuntu VPS, guides for Dokploy, Coolify, Pterodactyl (egg), Railway and existing reverse proxies.
 - Documentation in English and French, CI (typecheck, tests, build, secret scan, audit, Docker smoke test) and Dependabot.
 
+[1.1.0]: https://github.com/CGS-Group/fivem-website-template/releases/tag/v1.1.0
 [1.0.2]: https://github.com/CGS-Group/fivem-website-template/releases/tag/v1.0.2
 [1.0.1]: https://github.com/CGS-Group/fivem-website-template/releases/tag/v1.0.1
 [1.0.0]: https://github.com/CGS-Group/fivem-website-template/releases/tag/v1.0.0

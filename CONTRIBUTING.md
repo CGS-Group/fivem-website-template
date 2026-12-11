@@ -68,7 +68,7 @@ A version older than the latest stable one is refused (`latest`, `1.x` and `1` n
 Expected repository settings (owner):
 
 - **Environment `release`**: Settings › Environments › New environment `release` › *Required reviewers* (at least one maintainer; *Prevent self-review* if there are two or more) and *Deployment branches and tags* › *Selected branches and tags* › tag rule `v*`.
-- **Tag ruleset**: Settings › Rules › Rulesets › New tag ruleset, target `v*` (include pattern `refs/tags/v*`), rules *Restrict creations*, *Restrict updates*, *Restrict deletions*, bypass list limited to the maintainers who release.
+- **Tag ruleset**: Settings › Rules › Rulesets › New tag ruleset, target `v*` (include pattern `refs/tags/v*`), rules *Restrict updates* and *Restrict deletions*, empty bypass list: a version tag can then never be moved or deleted, even by an administrator. Creation stays open to maintainers; it is guarded by the approval of the `release` environment (with *Restrict creations*, the bypass list would have to hold the maintainers, who could then also move or delete tags).
 - **Branch ruleset on `main`**: pull request required, required status checks = the jobs of `ci` (typecheck, tests, build, gitleaks, npm-audit, docker on both runners), no force push, no deletion.
 - **Organization**: Organization settings › Authentication security › *Require two-factor authentication*.
 
