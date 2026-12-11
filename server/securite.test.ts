@@ -9,6 +9,7 @@ import { creerApp } from './app.ts'
 import { creerGestionnaireAuth, recalculerRoles, USAGE_SECRET_DISCORD } from './auth.ts'
 import { chiffrer } from './crypto.ts'
 import { modeSecoursActif } from './setup.ts'
+import { rolesDuMembre } from './discord.ts'
 import {
   appTest,
   authSimulee,
@@ -903,5 +904,47 @@ describe('SEC-1 — secret Discord indéchiffrable (AUTH_SECRET changé, secrets
     await installe()
     expect(await modeSecoursActif(db, envTest(), creerGestionnaireAuth(db, envTest(), NOUVEAUX))).toBe(true)
     expect(await modeSecoursActif(db, envTest(), creerGestionnaireAuth(db, envTest(), SECRETS_TEST))).toBe(false)
+  })
+})
+
+describe('Relecture — lecture des rôles Discord à la connexion (panne ≠ pas membre, FIC-4)', () => {
+  const reponse = (status: number, corps = '{}', entetesRes: Record<string, string> = {}) =>
+    (async () => new Response(corps, { status, headers: entetesRes })) as unknown as typeof fetch
+
+  it('404 ou 403 : pas membre, aucun rôle', async () => {
+    expect(await rolesDuMembre('jeton', idDiscord(50), reponse(404))).toEqual([])
+    expect(await rolesDuMembre('jeton', idDiscord(50), reponse(403))).toEqual([])
+  })
+
+  it('429, 5xx, délai dépassé, réponse trop grande ou illisible : erreur de lecture (null), pas une liste vide', async () => {
+    expect(await rolesDuMembre('jeton', idDiscord(50), reponse(429))).toBeNull()
+    expect(await rolesDuMembre('jeton', idDiscord(50), reponse(503))).toBeNull()
+    expect(await rolesDuMembre('jeton', idDiscord(50), (async () => { throw new DOMException('délai', 'TimeoutError') }) as unknown as typeof fetch)).toBeNull()
+    expect(await rolesDuMembre('jeton', idDiscord(50), reponse(200, JSON.stringify({ roles: [idDiscord(51)], x: 'a'.repeat(70_000) })))).toBeNull()
+    expect(await rolesDuMembre('jeton', idDiscord(50), reponse(200, 'pas du json'))).toBeNull()
+  })
+
+  it('redirections refusées, réponse lue avec une limite', async () => {
+    let options: RequestInit | undefined
+    const espion = (async (_url: string, o: RequestInit) => {
+      options = o
+      return new Response(JSON.stringify({ roles: [idDiscord(51), 'pas-un-id'] }), { status: 200 })
+    }) as unknown as typeof fetch
+    expect(await rolesDuMembre('jeton', idDiscord(50), espion)).toEqual([idDiscord(51)])
+    expect(options?.redirect).toBe('error')
+  })
+
+  it('panne de Discord à la connexion : les rôles déjà mémorisés sont gardés (pas de rétrogradation)', async () => {
+    const env = envTest({ DISCORD_CLIENT_ID: idDiscord(7), DISCORD_CLIENT_SECRET: 'c'.repeat(32), DISCORD_GUILD_ID: idDiscord(50), DISCORD_ADMIN_ROLE_ID: idDiscord(51) })
+    const g = creerGestionnaireAuth(db, env, SECRETS_TEST)
+    const options = (await g.instance('http://localhost')).options as { socialProviders: { discord: { getAccountFields: (t: { accessToken: string }) => Promise<Record<string, unknown>> } } }
+    const original = globalThis.fetch
+    globalThis.fetch = reponse(503)
+    try {
+      const champs = await options.socialProviders.discord.getAccountFields({ accessToken: 'jeton' })
+      expect(champs).not.toHaveProperty('discordRoles')
+    } finally {
+      globalThis.fetch = original
+    }
   })
 })

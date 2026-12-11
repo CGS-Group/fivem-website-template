@@ -162,10 +162,13 @@ function creerInstance(db: Db, env: Env, secrets: Secrets, siteUrl: string, disc
             }),
             // Rôles du serveur Discord, relus à chaque connexion et stockés
             // sur le compte ; le rôle applicatif en est déduit juste après.
-            getAccountFields: async (tokens) => ({
-              discordRoles:
-                guildId && tokens.accessToken ? JSON.stringify(await rolesDuMembre(tokens.accessToken, guildId)) : null,
-            }),
+            // Lecture impossible (panne, limite de débit) : champ omis, les
+            // rôles déjà mémorisés sont gardés (pas de rétrogradation à tort).
+            getAccountFields: async (tokens): Promise<{ discordRoles?: string | null }> => {
+              if (!guildId || !tokens.accessToken) return { discordRoles: null }
+              const roles = await rolesDuMembre(tokens.accessToken, guildId)
+              return roles === null ? {} : { discordRoles: JSON.stringify(roles) }
+            },
           },
         }
       : {},
