@@ -818,6 +818,32 @@ describe('AUTH-1 — un rôle retiré ne reste pas actif', () => {
     expect((await owner.json()).role).toBe('USER')
   })
 
+  it('relecture : synchronisation du rôle en échec à la connexion → session courte (24 h)', async () => {
+    await compte(5, 'ADMIN')
+    const erreurs = vi.spyOn(log, 'error').mockImplementation(() => {})
+    const transaction = vi.spyOn(db, '$transaction').mockRejectedValueOnce(new Error('base indisponible'))
+    try {
+      await connexion(envTest(discord), 'u5')
+    } finally {
+      transaction.mockRestore()
+      erreurs.mockRestore()
+    }
+    expect(await finSession('u5')).toBeLessThanOrEqual(Date.now() + JOUR)
+  })
+
+  it('relecture : recalculerRoles en échec au démarrage → journalisé, sans bloquer le démarrage', async () => {
+    await compte(5, 'ADMIN')
+    const erreurs = vi.spyOn(log, 'error').mockImplementation(() => {})
+    const lecture = vi.spyOn(db.user, 'findMany').mockRejectedValueOnce(new Error('base indisponible'))
+    try {
+      await expect(recalculerRoles(db, envTest())).resolves.toBe(0)
+      expect(erreurs).toHaveBeenCalled()
+    } finally {
+      lecture.mockRestore()
+      erreurs.mockRestore()
+    }
+  })
+
   it('d) compte listé dans ADMIN_DISCORD_IDS : rétrogradation refusée avec un message clair', async () => {
     const env = envTest({ ADMIN_DISCORD_IDS: idDiscord(2) })
     await creerUtilisateur(db, 1, 'OWNER')
