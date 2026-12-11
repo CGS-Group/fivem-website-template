@@ -635,9 +635,9 @@ describe('FIC-1 — règlement : une adresse inventée répond 404 sans remplir 
   })
 })
 
-describe('AUTH-3 — adresse du site : propriétaire seul, et seulement l’adresse depuis laquelle il écrit', () => {
-  const modifier = (app: ReturnType<typeof appTest>, userId: string, siteUrl: string) =>
-    app.request('/api/admin/adresse', { method: 'PUT', headers: entetes(userId), body: JSON.stringify({ siteUrl }) })
+describe('AUTH-3 — adresse du site : propriétaire seul', () => {
+  const modifier = (app: ReturnType<typeof appTest>, userId: string, siteUrl: string, origin = 'http://localhost') =>
+    app.request('/api/admin/adresse', { method: 'PUT', headers: entetes(userId, { origin }), body: JSON.stringify({ siteUrl }) })
 
   it('un ADMIN ne peut pas changer l’adresse (403) ; le propriétaire garde la main', async () => {
     await creerUtilisateur(db, 3, 'ADMIN')
@@ -646,21 +646,22 @@ describe('AUTH-3 — adresse du site : propriétaire seul, et seulement l’adre
     await ecrireReglage(db, CLES.siteUrl, 'http://localhost')
     const app = appTest(db)
     expect((await modifier(app, 'u3', 'https://evil.example')).status).toBe(403)
-    expect((await modifier(app, 'u3', 'http://localhost')).status).toBe(403)
+    expect(await lireReglageTexte(db, CLES.siteUrl)).toBe('http://localhost')
     const res = await app.request('/api/admin/contenu/hero/brouillon', { method: 'DELETE', headers: entetes('u4') })
     expect(res.status).not.toBe(403)
   })
 
-  it('le propriétaire ne peut enregistrer qu’une adresse égale à l’origine de la requête', async () => {
+  it('le propriétaire change l’adresse, puis la rétablit depuis la nouvelle', async () => {
     await creerUtilisateur(db, 4, 'OWNER')
     await ecrireReglage(db, CLES.setupOwner, 'u4')
     await ecrireReglage(db, CLES.siteUrl, 'http://localhost')
     const app = appTest(db)
-    const refus = await modifier(app, 'u4', 'https://evil.example')
-    expect(refus.status).toBe(422)
-    expect((await refus.json()).code).toBe('site_url_not_request_origin')
+    expect((await modifier(app, 'u4', 'https://nouveau.example')).status).toBe(200)
+    expect(await lireReglageTexte(db, CLES.siteUrl)).toBe('https://nouveau.example')
+    // Depuis l'ancienne adresse, plus d'écriture ; depuis la nouvelle, oui.
+    expect((await modifier(app, 'u4', 'http://localhost')).status).toBe(403)
+    expect((await modifier(app, 'u4', 'http://localhost', 'https://nouveau.example')).status).toBe(200)
     expect(await lireReglageTexte(db, CLES.siteUrl)).toBe('http://localhost')
-    expect((await modifier(app, 'u4', 'http://localhost/')).status).toBe(200)
   })
 
   it('l’écran sait si l’adresse est modifiable par le compte connecté', async () => {

@@ -119,7 +119,7 @@ The admin panel uses "Login with Discord". You need a (free) Discord application
 3. On the same tab, copy the **Client ID**, then click **Reset Secret** and copy the **Client Secret**.
 4. Paste both into step 2 of the `/setup` wizard. The secret is stored encrypted in the database.
 
-The redirect URL must match your site address **character for character** (`https`, domain, no trailing slash). If you later change your domain, add the new redirect URL in the Discord portal and set the new address in `SITE_URL`.
+The redirect URL must match your site address **character for character** (`https`, domain, no trailing slash). If you later change your domain, add the new redirect URL in the Discord portal and update the address in **Admin › Site settings** (owner only).
 
 ## First launch and setup code
 
@@ -135,7 +135,7 @@ The redirect URL must match your site address **character for character** (`http
 
 After that, `/setup` is closed for good and the admin panel is at `/admin`.
 
-**Site address.** The address you use during the setup (for example `https://play.my-server.com`) is saved and used from then on for absolute links, the sitemap and the Discord redirect URL. So run the wizard from your final address (your domain in HTTPS, not the server IP). To move to another domain later, set `SITE_URL` (the variable always wins). In **Admin › Site settings**, the owner can only save the address the admin panel is opened from (useful when no address was saved).
+**Site address.** The address you use during the setup (for example `https://play.my-server.com`) is saved and used from then on for absolute links, the sitemap and the Discord redirect URL. So run the wizard from your final address (your domain in HTTPS, not the server IP). The owner can change it later in **Admin › Site settings** (then keep using the admin panel from the new address), unless `SITE_URL` is set (the variable always wins, and lets you take back control after a wrong address).
 
 ## Customize your site
 

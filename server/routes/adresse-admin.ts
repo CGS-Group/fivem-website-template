@@ -1,10 +1,10 @@
 // Adresse publique du site (réglage « site.url ») : lue par tout ADMIN,
 // modifiable par le propriétaire (OWNER) seul, tant que SITE_URL n'est pas
-// fournie par l'environnement (qui prime). Seule l'adresse depuis laquelle on
-// écrit (origine de la requête) peut être enregistrée : personne ne peut
-// basculer le site vers une origine où il n'a pas la main, ce qui bloquerait
-// toutes les écritures des autres comptes (contrôle d'origine). Pour changer de
-// domaine : la variable SITE_URL. Chaque changement est journalisé.
+// fournie par l'environnement (qui prime). Après un changement, les écritures
+// ne sont acceptées que depuis la nouvelle adresse (contrôle d'origine) : un
+// ADMIN ne peut donc pas basculer le site vers une origine qu'il contrôle et
+// bloquer le propriétaire. En cas d'erreur, SITE_URL permet de reprendre la
+// main. Chaque changement est journalisé.
 import { Hono } from 'hono'
 import { z } from 'zod'
 import type { Db } from '../db.ts'
@@ -52,12 +52,6 @@ export function routesAdresseAdmin(db: Db, env: Env, adresse: AdresseSite, apres
       throw new HttpError(422, 'Adresse invalide : http(s)://domaine, sans chemin (ex. https://mon-serveur.fr)', 'validation_failed', [
         { chemin: 'siteUrl', message: 'Adresse invalide' },
       ])
-    }
-    // Origine de la requête (le contrôle d'origine garantit qu'elle est celle du site).
-    const origineRequete = c.req.header('origin') ?? new URL(c.var.siteUrl).origin
-    if (origine !== origineRequete) {
-      const message = `Seule l'adresse depuis laquelle vous écrivez (${origineRequete}) peut être enregistrée. Pour changer de domaine, définissez la variable d'environnement SITE_URL.`
-      throw new HttpError(422, message, 'site_url_not_request_origin', [{ chemin: 'siteUrl', message }])
     }
     const avant = await adresse.reglage()
     await adresse.enregistrer(origine)

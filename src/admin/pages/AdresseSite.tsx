@@ -1,9 +1,10 @@
 // Adresse publique du site (enregistrée par l'assistant d'installation) :
 // sert aux liens absolus, au sitemap et à l'URL de redirection Discord.
-// Seul le propriétaire l'enregistre, et seulement l'adresse depuis laquelle il
-// consulte l'administration ; pour changer de domaine : SITE_URL.
+// Seul le propriétaire la modifie ; une adresse différente de celle d'où il
+// écrit est confirmée d'abord (l'administration se poursuit ensuite depuis la
+// nouvelle adresse ; SITE_URL permet de reprendre la main en cas d'erreur).
 import { useEffect, useState, type FormEvent } from 'react'
-import { Alert, Button, Card, Field, Input, useToast } from '../../ui'
+import { Alert, Button, Card, Dialog, Field, Input, useToast } from '../../ui'
 import { requete, useDonnees } from '../api'
 
 interface VueAdresse {
@@ -20,6 +21,8 @@ export default function AdresseSite() {
   const [valeur, setValeur] = useState('')
   const [envoi, setEnvoi] = useState(false)
   const [probleme, setProbleme] = useState<string | null>(null)
+  /** Adresse différente de celle d'où l'on écrit, en attente de confirmation. */
+  const [aConfirmer, setAConfirmer] = useState<string | null>(null)
 
   useEffect(() => {
     if (data) setValeur(data.enregistree ?? data.actuelle)
@@ -28,18 +31,36 @@ export default function AdresseSite() {
   if (erreur) return <Alert ton="erreur">{erreur}</Alert>
   if (!data) return null
 
-  async function enregistrer(e: FormEvent) {
+  /** Origine saisie (sans chemin), ou null si la valeur n'est pas une adresse : le serveur répondra. */
+  function origineSaisie(): string | null {
+    try {
+      return new URL(valeur.trim()).origin
+    } catch {
+      return null
+    }
+  }
+
+  function demander(e: FormEvent) {
     e.preventDefault()
+    const origine = origineSaisie()
+    if (origine && origine !== window.location.origin) setAConfirmer(origine)
+    else void enregistrer()
+  }
+
+  async function enregistrer() {
     setEnvoi(true)
     setProbleme(null)
     const r = await requete<VueAdresse>('PUT', '/api/admin/adresse', { siteUrl: valeur })
     setEnvoi(false)
+    setAConfirmer(null)
     if (!r.ok) {
       setProbleme(r.erreur)
       return
     }
     toast('Adresse du site enregistrée.', 'succes')
-    void recharger()
+    // L'origine du site change : continuer depuis la nouvelle adresse.
+    if (r.data && r.data.actuelle !== window.location.origin) window.location.assign(`${r.data.actuelle}/admin/reglages`)
+    else void recharger()
   }
 
   return (
@@ -58,10 +79,10 @@ export default function AdresseSite() {
           propriétaire du site peut l'enregistrer.
         </p>
       ) : (
-        <form onSubmit={enregistrer} className="space-y-4">
+        <form onSubmit={demander} className="space-y-4">
           <Field
             label="Adresse publique"
-            aide="Seule l'adresse depuis laquelle vous consultez l'administration peut être enregistrée (ex. https://mon-serveur.fr, sans chemin). Pour changer de domaine, définissez la variable d'environnement SITE_URL, puis mettez à jour l'URL de redirection dans votre application Discord (onglet OAuth2)."
+            aide="Ex. https://mon-serveur.fr, sans chemin. Si vous la changez, mettez aussi à jour l'URL de redirection dans votre application Discord (onglet OAuth2)."
             erreur={probleme}
           >
             {(a) => (
@@ -76,6 +97,23 @@ export default function AdresseSite() {
       <p className="mt-4 text-xs text-white/45">
         URL de redirection Discord : <code className="text-amber-200">{data.callbackDiscord}</code>
       </p>
+      <Dialog
+        open={aConfirmer !== null}
+        onClose={() => setAConfirmer(null)}
+        titre="Changer l'adresse du site ?"
+        description={`Vous écrivez depuis ${typeof window === 'undefined' ? '' : window.location.origin}. Après l'enregistrement, l'administration et la connexion Discord ne fonctionneront plus que depuis ${aConfirmer ?? ''} : vérifiez qu'elle répond et que son URL de redirection est déclarée dans votre application Discord. En cas d'erreur, la variable d'environnement SITE_URL permet de reprendre la main.`}
+        taille="sm"
+        pied={
+          <>
+            <Button variante="secondaire" onClick={() => setAConfirmer(null)}>
+              Annuler
+            </Button>
+            <Button chargement={envoi} onClick={() => void enregistrer()}>
+              Changer l'adresse
+            </Button>
+          </>
+        }
+      />
     </Card>
   )
 }

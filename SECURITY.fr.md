@@ -39,12 +39,12 @@ puis reconstruction de sa propre image).
   utilisée pour l'assistant `/setup` (lancez-le depuis votre domaine en
   HTTPS). Ensuite, liens canoniques, sitemap, URL de retour de Discord et
   contrôle d'origine n'utilisent plus l'en-tête `Host` envoyé par le client.
-  Seul le propriétaire (OWNER) peut l'enregistrer de nouveau dans les
-  réglages, et seulement comme l'adresse depuis laquelle il ouvre
-  l'administration (origine de la requête) : personne ne peut basculer le
-  site vers une origine qu'il contrôle et bloquer les autres comptes. Pour
-  changer de domaine, définissez **`SITE_URL`** (ex. `https://mon-serveur.fr`),
-  qui prime toujours.
+  Seul le propriétaire (OWNER) peut la modifier dans les réglages (un ADMIN
+  ne peut pas basculer le site vers une origine qu'il contrôle et bloquer le
+  propriétaire) ; ensuite, les écritures ne sont acceptées que depuis la
+  nouvelle adresse. **`SITE_URL`** (ex. `https://mon-serveur.fr`), si elle
+  est définie, prime toujours et permet de reprendre la main après une
+  adresse erronée.
 - En HTTPS, les cookies de session sont `Secure` (préfixe `__Secure-`),
   `HttpOnly` et `SameSite=Lax`, et l'en-tête HSTS est envoyé
   (`max-age=31536000`). Ajoutez `includeSubDomains` ou `preload` dans votre
