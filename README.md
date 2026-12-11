@@ -224,7 +224,7 @@ To roll back the database only, stop the site and copy one of `/data/backups/app
 | `DISCORD_GUILD_ID` | none | Discord server whose roles grant access |
 | `DISCORD_ADMIN_ROLE_ID`, `DISCORD_EDITOR_ROLE_ID` | none | Roles of that server mapped to admin / editor |
 | `FIVEM_SERVER_CODE` | value from the settings | cfx.re code for the "Play" buttons and live status |
-| `UPLOAD_MAX_MB` | `8` | Maximum upload size |
+| `UPLOAD_MAX_MB` | `8` | Maximum upload size (images are also limited to 25 megapixels) |
 
 ## Local development
 

@@ -52,7 +52,7 @@ export default function Medias() {
     <>
       <EnTetePage
         titre="Médias"
-        description={`Images utilisables dans le contenu du site. JPEG, PNG, WebP, AVIF ou GIF, ${max} Mo au plus : converties en WebP, en trois largeurs.`}
+        description={`Images utilisables dans le contenu du site. JPEG, PNG, WebP, AVIF ou GIF, ${max} Mo et 25 mégapixels au plus : converties en WebP, en trois largeurs.`}
         actions={
           <Button chargement={envoi} icone={<Upload className="h-4 w-4" aria-hidden />} onClick={() => champ.current?.click()}>
             Envoyer des images

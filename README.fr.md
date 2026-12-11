@@ -222,7 +222,7 @@ Pour revenir à une version antérieure de la base seule, arrêtez le site et co
 | `DISCORD_GUILD_ID` | aucun | Serveur Discord dont les rôles donnent accès |
 | `DISCORD_ADMIN_ROLE_ID`, `DISCORD_EDITOR_ROLE_ID` | aucun | Rôles de ce serveur associés à administrateur / éditeur |
 | `FIVEM_SERVER_CODE` | valeur des réglages | Code cfx.re des boutons « Jouer » et du statut |
-| `UPLOAD_MAX_MB` | `8` | Taille maximale d'une image envoyée |
+| `UPLOAD_MAX_MB` | `8` | Taille maximale d'une image envoyée (25 mégapixels au plus, en plus) |
 
 ## Développement local
 

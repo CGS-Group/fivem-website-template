@@ -546,7 +546,7 @@ describe('S13 — images : bombe de décompression', () => {
     expect(png.length).toBeLessThan(1024 * 1024)
     const dossier = fs.mkdtempSync(path.join(os.tmpdir(), 'fwt-bombe-'))
     try {
-      await expect(traiterImage(png, dossier, 8 * 1024 * 1024)).rejects.toMatchObject({ code: 'invalid_image' })
+      await expect(traiterImage(png, dossier, 8 * 1024 * 1024)).rejects.toMatchObject({ code: 'too_large' })
       expect(fs.readdirSync(dossier)).toEqual([])
     } finally {
       fs.rmSync(dossier, { recursive: true, force: true })
@@ -1174,12 +1174,46 @@ describe('FIC-3 — médias : coût de décodage borné', () => {
   it('une image de 30 Mpx (au-delà de 25 Mpx) est refusée avant décodage, rien d’écrit', async () => {
     const dossier = fs.mkdtempSync(path.join(os.tmpdir(), 'fwt-fic3-'))
     try {
-      await expect(traiterImage(pngGris1Bit(6000, 5000), dossier, 8 * 1024 * 1024)).rejects.toMatchObject({ code: 'invalid_image' })
+      await expect(traiterImage(pngGris1Bit(6000, 5000), dossier, 8 * 1024 * 1024)).rejects.toMatchObject({
+        code: 'too_large',
+        message: expect.stringMatching(/25 mégapixels au plus/),
+      })
       expect(fs.readdirSync(dossier)).toEqual([])
     } finally {
       fs.rmSync(dossier, { recursive: true, force: true })
     }
   })
+
+  it('relecture : route d’envoi, image au-delà de 25 Mpx → 413 too_large avec un message clair', async () => {
+    await creerUtilisateur(db, 1, 'EDITOR')
+    const corps = new FormData()
+    corps.append('fichier', new File([pngGris1Bit(6000, 5000)], 'grande.png', { type: 'image/png' }))
+    const res = await appTest(db).request('/api/admin/medias', { method: 'POST', headers: { origin: ORIGINE, 'x-test-user': 'u1' }, body: corps })
+    expect(res.status).toBe(413)
+    expect(await res.json()).toMatchObject({ code: 'too_large', error: expect.stringMatching(/25 mégapixels au plus/) })
+  })
+
+  it('relecture : un envoi refusé « occupé » (503) ne consomme pas le plafond d’envoi du compte', async () => {
+    await creerUtilisateur(db, 1, 'EDITOR')
+    const app = appTest(db)
+    const png = pngGris1Bit(1200, 800)
+    const envoi = () => {
+      const corps = new FormData()
+      corps.append('fichier', new File([png], 'a.png', { type: 'image/png' }))
+      return app.request('/api/admin/medias', { method: 'POST', headers: { origin: ORIGINE, 'x-test-user': 'u1' }, body: corps })
+    }
+    const reponses = await Promise.all(Array.from({ length: ATTENTES_MAX_IMAGES + 4 }, envoi))
+    const acceptes = reponses.filter((r) => r.status === 201).length
+    expect(reponses.some((r) => r.status === 503)).toBe(true)
+    // Plafond : 30 envois par 10 min. Il reste exactement 30 - acceptés envois permis.
+    const statuts: number[] = []
+    for (let i = 0; i < 30 - acceptes + 1; i++) {
+      const res = await app.request('/api/admin/medias', { method: 'POST', headers: { origin: ORIGINE, 'x-test-user': 'u1', 'content-type': 'text/plain' }, body: 'x' })
+      statuts.push(res.status)
+    }
+    expect(statuts.slice(0, -1).every((st) => st === 415)).toBe(true)
+    expect(statuts.at(-1)).toBe(429)
+  }, 60_000)
 
   it('sharp : un seul fil de calcul, sans cache', async () => {
     const sharp = (await import('sharp')).default
@@ -1433,5 +1467,42 @@ describe('SEC-5 — suppression de compte et purge des sessions', () => {
     } finally {
       vi.useRealTimers()
     }
+  })
+})
+
+describe('Relecture lot C — limiteur et clé d’adresse', () => {
+  it('table pleine : les fenêtres expirées partent d’abord, un compteur bloqué récent n’est pas remis à zéro', () => {
+    const l = new LimiteurDebit(3)
+    const t = 1_000_000
+    // « bloque » : fenêtre longue, ouverte en premier (la plus ancienne), limite dépassée.
+    l.consommer('bloque', 1, 3600, t)
+    expect(l.consommer('bloque', 1, 3600, t)).toBeGreaterThan(0)
+    // Deux fenêtres courtes ouvertes après, expirées 2 s plus tard.
+    l.consommer('court:1', 10, 1, t)
+    l.consommer('court:2', 10, 1, t)
+    // Table pleine, nouvelle clé avant la collecte périodique (60 s) : on évince les expirées.
+    l.consommer('nouvelle', 10, 60, t + 2000)
+    l.consommer('autre', 10, 60, t + 2500)
+    expect(l.consommer('bloque', 1, 3600, t + 3000)).toBeGreaterThan(0)
+  })
+
+  it('table pleine sans fenêtre expirée : la plus ancienne est évincée', () => {
+    const l = new LimiteurDebit(2)
+    const t = 1_000_000
+    l.consommer('a', 10, 60, t)
+    l.consommer('b', 10, 60, t)
+    l.consommer('c', 10, 60, t + 1000)
+    const fenetres = (l as unknown as { fenetres: Map<string, unknown> }).fenetres
+    expect([...fenetres.keys()]).toEqual(['b', 'c'])
+  })
+
+  it('adresse avec port ou crochets ; valeur vide traitée comme inconnue', () => {
+    expect(cleAdresseIp('203.0.113.7:80')).toBe('203.0.113.7')
+    expect(cleAdresseIp('[::1]')).toBe('0000:0000:0000:0000:0000:0000:0000:0000')
+    expect(cleAdresseIp('[::1]:443')).toBe('0000:0000:0000:0000:0000:0000:0000:0000')
+    expect(cleAdresseIp('[2001:db8:1:2::5]:443')).toBe('2001:0db8:0001:0002:0000:0000:0000:0000')
+    expect(cleAdresseIp('[::ffff:203.0.113.7]:80')).toBe('203.0.113.7')
+    expect(cleAdresseIp('')).toBe('inconnue')
+    expect(cleAdresseIp('   ')).toBe('inconnue')
   })
 })

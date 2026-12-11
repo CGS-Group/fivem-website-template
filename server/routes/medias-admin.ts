@@ -86,6 +86,8 @@ export function routesMediasAdmin(db: Db, o: OptionsMedias) {
       } catch (err) {
         if (err instanceof ErreurMedia && err.code === 'busy') {
           // Un seul traitement d'image à la fois (cf. medias.ts) : file pleine.
+          // Rien n'a été fait : l'envoi ne compte pas dans le plafond du compte.
+          o.limiteur.rendre(`envoi:${u.id}`)
           c.header('Retry-After', '5')
           return c.json({ error: err.message, code: err.code }, 503)
         }

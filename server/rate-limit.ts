@@ -28,7 +28,15 @@ function groupesIpv6(ip: string): string[] {
  * rendue telle quelle.
  */
 export function cleAdresseIp(ip: string): string {
-  const brute = ip.trim()
+  let brute = ip.trim()
+  // Valeur vide : jamais une clé partagée vide.
+  if (!brute) return 'inconnue'
+  // « [::1] » ou « [::1]:443 » : adresse entre crochets, port ignoré.
+  const crochets = /^\[([^\]]+)\](?::\d+)?$/.exec(brute)
+  if (crochets) brute = crochets[1]!
+  // « 1.2.3.4:80 » : port ignoré.
+  const avecPort = /^(\d{1,3}(?:\.\d{1,3}){3}):\d+$/.exec(brute)
+  if (avecPort) brute = avecPort[1]!
   // Identifiant de zone (« fe80::1%eth0 ») : ignoré.
   const sansZone = brute.includes('%') ? brute.slice(0, brute.indexOf('%')) : brute
   if (isIPv4(sansZone)) return sansZone
@@ -44,30 +52,69 @@ export function cleAdresseIp(ip: string): string {
 export class LimiteurDebit {
   private fenetres = new Map<string, { compte: number; fin: number }>()
   private derniereCollecte = 0
+  /** Borne inférieure des fins de fenêtre : avant elle, aucune fenêtre n'est expirée. */
+  private premiereFin = Infinity
+  /**
+   * Curseur sur les clés dans l'ordre d'ouverture, gardé d'une éviction à
+   * l'autre : un nouvel itérateur à chaque fois reparcourrait les entrées
+   * supprimées en tête de table (coût quadratique quand elle est pleine).
+   */
+  private curseur: Iterator<string> | null = null
 
   constructor(private readonly entreesMax = ENTREES_MAX_LIMITEUR) {}
+
+  /** Annule la dernière requête comptée pour `cle` (requête refusée sans avoir rien fait). */
+  rendre(cle: string): void {
+    const f = this.fenetres.get(cle)
+    if (f && f.compte > 0) f.compte--
+  }
 
   /** Compte une requête ; renvoie le nombre de secondes à attendre si la limite est dépassée, sinon 0. */
   consommer(cle: string, limite: number, fenetreSecondes: number, maintenant = Date.now()): number {
     this.collecter(maintenant)
     const f = this.fenetres.get(cle)
     if (!f || f.fin <= maintenant) {
-      // Réinsérée en fin de table : l'ordre d'insertion reste celui des fenêtres ouvertes.
+      // Réinsérée en fin de table : l'ordre de la table est celui d'ouverture
+      // des fenêtres (pas de leur fin : leurs durées diffèrent selon la limite).
       this.fenetres.delete(cle)
       if (this.fenetres.size >= this.entreesMax) {
-        const plusAncienne = this.fenetres.keys().next().value
-        if (plusAncienne !== undefined) this.fenetres.delete(plusAncienne)
+        // Table pleine : les fenêtres expirées d'abord, la plus anciennement
+        // ouverte seulement s'il n'en reste aucune (un compteur bloqué récent
+        // n'est pas remis à zéro tant que d'autres peuvent partir).
+        if (maintenant >= this.premiereFin) this.collecter(maintenant, true)
+        if (this.fenetres.size >= this.entreesMax) {
+          const plusAncienne = this.plusAncienne()
+          if (plusAncienne !== undefined) this.fenetres.delete(plusAncienne)
+        }
       }
-      this.fenetres.set(cle, { compte: 1, fin: maintenant + fenetreSecondes * 1000 })
+      const fin = maintenant + fenetreSecondes * 1000
+      this.fenetres.set(cle, { compte: 1, fin })
+      if (fin < this.premiereFin) this.premiereFin = fin
       return 0
     }
     f.compte++
     return f.compte > limite ? Math.ceil((f.fin - maintenant) / 1000) : 0
   }
 
-  private collecter(maintenant: number): void {
-    if (maintenant - this.derniereCollecte < 60_000) return
+  /** Clé de la fenêtre ouverte le plus tôt parmi celles encore présentes. */
+  private plusAncienne(): string | undefined {
+    let suivante = this.curseur?.next()
+    if (!suivante || suivante.done) {
+      this.curseur = this.fenetres.keys()
+      suivante = this.curseur.next()
+    }
+    return suivante.done ? undefined : suivante.value
+  }
+
+  /** Retire les fenêtres expirées (au plus une fois par minute, sauf si `forcer`). */
+  private collecter(maintenant: number, forcer = false): void {
+    if (!forcer && maintenant - this.derniereCollecte < 60_000) return
     this.derniereCollecte = maintenant
-    for (const [cle, f] of this.fenetres) if (f.fin <= maintenant) this.fenetres.delete(cle)
+    let premiere = Infinity
+    for (const [cle, f] of this.fenetres) {
+      if (f.fin <= maintenant) this.fenetres.delete(cle)
+      else if (f.fin < premiere) premiere = f.fin
+    }
+    this.premiereFin = premiere
   }
 }
