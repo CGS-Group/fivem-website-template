@@ -16,7 +16,7 @@ export type AppEnv = {
   Variables: {
     /** Adresse publique du site pour cette requête (cf. site-url.ts). */
     siteUrl: string
-    /** Adresse IP du client (en-têtes du proxy seulement si TRUST_PROXY=1). */
+    /** Adresse IP du client (en-têtes du proxy seulement si TRUST_PROXY=1), normalisée : préfixe /64 en IPv6. */
     clientIp: string
     /** Utilisateur connecté (résolu à la demande, une fois par requête). */
     session: () => Promise<UtilisateurSession | null>

@@ -31,6 +31,7 @@ import { donneesStructurees } from './jsonld.ts'
 import type { Contenus } from '../src/content/schemas.ts'
 import zlib from 'node:zlib'
 import { traiterImage } from './medias.ts'
+import { cleAdresseIp, LimiteurDebit } from './rate-limit.ts'
 
 let db: Db
 let fermer: () => Promise<void>
@@ -1058,5 +1059,73 @@ describe('Relecture FIC-1 — lettres encodées', () => {
     const res = await app.request('/R%C3%A8gles')
     expect(res.headers.get('location')).toBe('/r%C3%A8gles')
     expect((await app.request('/r%C3%A8gles')).status).not.toBe(301)
+  })
+})
+
+// ─── Lot C de l'audit de défense du 11/12/2026 (durcissement) ────────────────
+describe('FIC-2 — limites de débit : préfixe /64 en IPv6, table bornée', () => {
+  it('clé normalisée : /64 pour IPv6, IPv4 pour une adresse IPv4-mappée', () => {
+    expect(cleAdresseIp('2001:db8:1:2::5')).toBe('2001:0db8:0001:0002:0000:0000:0000:0000')
+    expect(cleAdresseIp('2001:DB8:1:2:aaaa:bbbb:cccc:dddd')).toBe('2001:0db8:0001:0002:0000:0000:0000:0000')
+    expect(cleAdresseIp('::1')).toBe('0000:0000:0000:0000:0000:0000:0000:0000')
+    expect(cleAdresseIp('fe80::1%eth0')).toBe('fe80:0000:0000:0000:0000:0000:0000:0000')
+    expect(cleAdresseIp('::ffff:203.0.113.7')).toBe('203.0.113.7')
+    expect(cleAdresseIp('::ffff:cb00:7107')).toBe('203.0.113.7')
+    expect(cleAdresseIp('203.0.113.7')).toBe('203.0.113.7')
+    expect(cleAdresseIp('inconnue')).toBe('inconnue')
+  })
+
+  it('12 essais du code depuis 12 adresses du même /64 : les 11e et 12e sont refusés (429)', async () => {
+    const app = appTest(db, envTest())
+    const statuts: number[] = []
+    for (let i = 0; i < 12; i++) {
+      const res = await app.request(
+        '/api/setup/code',
+        { method: 'POST', headers: entetes(), body: JSON.stringify({ code: 'MAUV-AISE' }) },
+        socket(`2001:db8:1:2::${(i + 1).toString(16)}`),
+      )
+      statuts.push(res.status)
+    }
+    expect(statuts.slice(10)).toEqual([429, 429])
+  })
+
+  it('IPv4-mappée et IPv4 partagent le même compteur', async () => {
+    const app = appTest(db, envTest())
+    const statuts: number[] = []
+    for (let i = 0; i < 12; i++) {
+      const res = await app.request(
+        '/api/setup/code',
+        { method: 'POST', headers: entetes(), body: JSON.stringify({ code: 'MAUV-AISE' }) },
+        socket(i % 2 ? '203.0.113.9' : '::ffff:203.0.113.9'),
+      )
+      statuts.push(res.status)
+    }
+    expect(statuts.slice(10)).toEqual([429, 429])
+  })
+
+  it('better-auth reçoit la même adresse normalisée (valide)', async () => {
+    let vue: string | null = null
+    const auth = {
+      ...authSimulee(db),
+      instance: async () => ({
+        handler: async (req: Request) => {
+          vue = req.headers.get('x-fwt-client-ip')
+          return new Response('ok')
+        },
+      }),
+    } as unknown as ReturnType<typeof authSimulee>
+    const app = creerApp({ db, env: envTest(), secrets: SECRETS_TEST, auth, sources: sourcesTest(), dossierStatique: null, dev: false })
+    await app.request('/api/auth/ok', {}, socket('2001:db8:1:2:3:4:5:6'))
+    expect(vue).toBe('2001:0db8:0001:0002:0000:0000:0000:0000')
+  })
+
+  it('la table du limiteur reste bornée (50 000 entrées), la plus ancienne est évincée', () => {
+    const l = new LimiteurDebit()
+    const t = Date.now()
+    for (let i = 0; i < 200_000; i++) l.consommer(`recherche:${i}`, 30, 60, t)
+    const fenetres = (l as unknown as { fenetres: Map<string, unknown> }).fenetres
+    expect(fenetres.size).toBeLessThanOrEqual(50_000)
+    expect(fenetres.has('recherche:0')).toBe(false)
+    expect(fenetres.has('recherche:199999')).toBe(true)
   })
 })
