@@ -28,6 +28,7 @@ import { purgerCacheSsr, tailleCacheSsr, type SourcesRendu } from './ssr.ts'
 import { lienValide, ReglagesSchema } from '../src/content/schemas.ts'
 import { DEFAULTS } from '../src/content/defaults.ts'
 import { creerStatutServeur } from './statut-serveur.ts'
+import { normaliserCodeFivem } from '../src/content/fivem.ts'
 import { log } from './log.ts'
 import { donneesStructurees } from './jsonld.ts'
 import type { Contenus } from '../src/content/schemas.ts'
@@ -1528,7 +1529,8 @@ describe('FIC-5 — code FiveM : un seul motif (réglages, FIVEM_SERVER_CODE, re
       expect((await creerStatutServeur({ fetch: fn })(code)).online, code).toBe(true)
       expect(urls, code).toHaveLength(1)
     }
-    for (const code of ['ab', 'abcdefghij1234567', 'abc-12', 'abc 12']) {
+    // Lettres hors ASCII (é, pleine chasse), saut de ligne interne, chemin.
+    for (const code of ['ab', 'abcdefghij1234567', 'abc-12', 'abc 12', 'abcé12', 'ａｂｃ123', 'abc\n12', 'abc/..']) {
       expect(ReglagesSchema.safeParse({ ...base, fivem: code }).success, code).toBe(false)
       expect(() => loadEnv({ FIVEM_SERVER_CODE: code }), code).toThrow()
       const { urls, fn } = appelsFivem()
@@ -1541,6 +1543,11 @@ describe('FIC-5 — code FiveM : un seul motif (réglages, FIVEM_SERVER_CODE, re
     const r = ReglagesSchema.safeParse({ ...base, fivem: 'AbC123' })
     expect(r.success && r.data.fivem).toBe('abc123')
     expect(loadEnv({ FIVEM_SERVER_CODE: 'AbC123' }).FIVEM_SERVER_CODE).toBe('abc123')
+  })
+
+  it('normalisation : espaces autour retirés, minuscules, null si absent ou hors motif', () => {
+    expect(normaliserCodeFivem('  AbC123\n')).toBe('abc123')
+    for (const code of [null, undefined, '', '   ', 'ab', 'abc 123', 'abcé12']) expect(normaliserCodeFivem(code), String(code)).toBeNull()
   })
 
   it('un code déjà enregistré en majuscules est toujours interrogé (en minuscules)', async () => {
@@ -1567,13 +1574,13 @@ describe('SEC-4 — déchiffrement : étiquette de 16 octets et IV de 12 octets 
     }
   })
 
-  it('IV d’une autre longueur que 12 octets : refusé, même correctement chiffré', () => {
-    const iv = randomBytes(16)
+  it.each([16, 8])('IV de %i octets (au lieu de 12) : refusé, même correctement chiffré', (n) => {
+    const iv = randomBytes(n)
     const c = createCipheriv('aes-256-gcm', cle(), iv)
     c.setAAD(Buffer.from('usage'))
     const chiffre = Buffer.concat([c.update('bonjour', 'utf8'), c.final()])
     const jeton = ['v1', b64(iv), b64(c.getAuthTag()), b64(chiffre)].join('.')
-    expect(() => dechiffrer(jeton, SECRET, 'usage')).toThrow()
+    expect(() => dechiffrer(jeton, SECRET, 'usage')).toThrow('valeur chiffrée illisible')
   })
 })
 
@@ -1691,15 +1698,30 @@ process.exit(0)
     expect((await db.verification.findMany()).map((v) => v.id)).toEqual(['v-active'])
   })
 
+  it('purge des vérifications : expirée à l’instant même supprimée, une milliseconde plus tard gardée', async () => {
+    await db.verification.deleteMany()
+    const t = new Date('2030-01-01T00:00:00.000Z')
+    await db.verification.create({ data: { id: 'v-pile', identifier: 'etat-oauth', value: 'x', expiresAt: t } })
+    await db.verification.create({ data: { id: 'v-apres', identifier: 'etat-oauth', value: 'y', expiresAt: new Date(t.getTime() + 1) } })
+    await purgerSessionsExpirees(db, t)
+    expect((await db.verification.findMany()).map((v) => v.id)).toEqual(['v-apres'])
+    await db.verification.deleteMany()
+  })
+
   it('fichiers précompressés .zst jamais servis tels quels', async () => {
     const dossier = fs.mkdtempSync(path.join(os.tmpdir(), 'fwt-zst-'))
     try {
       fs.writeFileSync(path.join(dossier, 'index.html.zst'), 'gabarit-zst')
       fs.writeFileSync(path.join(dossier, 'app.js.zst'), 'script-zst')
       const app = creerApp({ db, env: envTest(), secrets: SECRETS_TEST, auth: authSimulee(db), sources: sourcesTest(), dossierStatique: dossier, dev: false })
-      for (const chemin of ['/index.html.zst', '/app.js.zst', '/APP.JS.ZST']) {
-        const texte = await (await app.request(chemin)).text()
-        expect(texte, chemin).not.toMatch(/-zst$/)
+      fs.mkdirSync(path.join(dossier, 'assets'))
+      fs.writeFileSync(path.join(dossier, 'assets', 'app.js.zst'), 'asset-zst')
+      for (const chemin of ['/index.html.zst', '/app.js.zst', '/APP.JS.ZST', '/assets/app.js.zst']) {
+        // Même quand le navigateur annonce zstd.
+        for (const entetes of [{}, { 'Accept-Encoding': 'zstd, br, gzip' }]) {
+          const texte = await (await app.request(chemin, { headers: entetes })).text()
+          expect(texte, `${chemin} ${JSON.stringify(entetes)}`).not.toMatch(/-zst$/)
+        }
       }
     } finally {
       fs.rmSync(dossier, { recursive: true, force: true })
