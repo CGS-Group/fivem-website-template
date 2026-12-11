@@ -119,11 +119,14 @@ export function annotationsIndex({ version, revision, dateCommit, serveur, depot
     .map((cle) => `index:${cle}=${valeurs[cle]}`)
 }
 
-// Résultat de « docker buildx imagetools inspect <image>:<version> --format
+// Résultat de « docker buildx imagetools inspect <ref> --format
 // '{{json .Manifest}}' » -> empreinte de l'index déjà publié, ou null si
-// l'étiquette n'existe pas encore. Toute autre erreur (réseau, droits) arrête
-// la publication : dans le doute, on ne pose rien.
-export function lireInspection({ statut, sortie, erreur }) {
+// l'étiquette n'existe pas encore. « Absente » seulement si la dernière ligne
+// d'erreur est exactement celle d'un manifeste manquant pour la référence
+// demandée (« <ref>: not found » du résolveur containerd, ou « <ref>: manifest
+// unknown »). Toute autre erreur (réseau, droits, 404 d'une autre ressource)
+// arrête la publication : dans le doute, on ne pose rien.
+export function lireInspection({ ref, statut, sortie, erreur }) {
   if (statut === 0) {
     let digest
     try {
@@ -134,7 +137,11 @@ export function lireInspection({ statut, sortie, erreur }) {
     if (!EMPREINTE.test(String(digest))) throw new Erreur('empreinte invalide pour l\'étiquette de version existante : rien n\'est publié.')
     return digest
   }
-  if (/(^|[\s:])not found\b|manifest unknown/i.test(String(erreur))) return null
+  if (typeof ref !== 'string' || ref === '') throw new Erreur('référence de l\'étiquette de version absente')
+  const lignes = String(erreur ?? '').split('\n').map((l) => l.trim()).filter(Boolean)
+  const echappee = ref.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+  const absente = new RegExp(`^(?:ERROR: )?${echappee}: (?:not found|(?:MANIFEST_UNKNOWN: )?manifest unknown)$`, 'i')
+  if (lignes.length > 0 && absente.test(lignes.at(-1)) && !lignes.slice(0, -1).some((l) => /^ERROR\b/i.test(l))) return null
   throw new Erreur(`lecture de l'étiquette de version sur le registre impossible (code ${statut}) : rien n'est publié.`)
 }
 

@@ -152,6 +152,15 @@ test('registre illisible : rien n\'est poussé', () => {
   assert.equal(pousse(r.journal), false)
 })
 
+test('autre « not found » que l\'étiquette demandée : rien n\'est poussé', () => {
+  for (const erreur of ['ERROR: failed to authorize: token endpoint not found', `ERROR: ${IMAGE}:9.9.9: not found`]) {
+    const r = lancer({ extra: { FAKE_INSPECT_ERROR: erreur } })
+    assert.equal(r.code, 2, r.out)
+    assert.match(r.out, /lecture de l'étiquette de version sur le registre impossible/)
+    assert.equal(pousse(r.journal), false, erreur)
+  }
+})
+
 test('index publié différent de celui calculé : échec', () => {
   const r = lancer({ pushed: AUTRE })
   assert.notEqual(r.code, 0)
