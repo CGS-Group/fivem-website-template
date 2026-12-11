@@ -101,7 +101,8 @@ puis reconstruction de sa propre image).
   tant que le mode secours est ouvert.
 - Si vous définissez `AUTH_SECRET` vous-même, prenez une valeur aléatoire,
   par exemple la sortie de `openssl rand -base64 32`. Une valeur triviale
-  (peu de caractères distincts, motif répété, suite comme `abcd…`) démarre
+  (moins de 32 caractères, moins de 4 caractères distincts, motif répété,
+  suite comme `abcd…` ou `1234…`, valeur d'exemple comme `change-me`) démarre
   quand même, pour qu'une mise à jour ne casse jamais une installation, mais
   un avertissement fort s'affiche à chaque démarrage (le secret lui-même
   n'est jamais écrit dans les journaux) : remplacez-la (cela déclenche le

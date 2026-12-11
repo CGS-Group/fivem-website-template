@@ -1596,6 +1596,10 @@ describe('SEC-6 — AUTH_SECRET trivial : avertissement fort, démarrage mainten
     ['motif de 10 répété', '0123456789'.repeat(4)],
     ['peu de caractères distincts', 'aabbaabbabababbbaaabbbabababaabbabab'],
     ['suite de caractères', 'abcdefghijklmnopqrstuvwxyz012345'],
+    ['suite de chiffres', '12345678901234567890123456789012'],
+    ['trop court (moins de 32 caractères)', 'k3J9xQ2mP7vR4tY8'],
+    ['valeur d’exemple', 'my-super-secret-key-for-production-2026'],
+    ['valeur d’exemple (change me)', 'Change_Me_Before_Deploying_The_Site!'],
   ])('%s : avertit sans écrire le secret, et démarre', (_nom, secret) => {
     const { s, messages } = charger(secret)
     expect(s.authSecret).toBe(secret)
@@ -1609,6 +1613,11 @@ describe('SEC-6 — AUTH_SECRET trivial : avertissement fort, démarrage mainten
     ['openssl rand -base64 32', randomBytes(32).toString('base64')],
     ['openssl rand -hex 32', randomBytes(32).toString('hex')],
     ['base64url de 48 caractères', randomBytes(36).toString('base64url')],
+    // Chiffres seuls, longs et aléatoires : il manque souvent un chiffre (9 ici,
+    // 2 dans le second), ce qui ne rend pas le secret devinable.
+    ['32 chiffres aléatoires', '63760226453688465116465475654312'],
+    ['48 chiffres aléatoires', '793003635719710999081365657374408173173990447700'],
+    ['64 chiffres tirés au sort', Array.from(randomBytes(64), (o) => String(o % 10)).join('')],
   ])('secret aléatoire (%s) : aucun avertissement', (_nom, secret) => {
     const { messages } = charger(secret)
     expect(messages.filter((m) => m.includes('AUTH_SECRET'))).toEqual([])
