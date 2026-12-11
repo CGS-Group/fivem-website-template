@@ -125,7 +125,9 @@ jobs:
           name: digests-${{ matrix.arch }}
           path: ${{ runner.temp }}/digests/*
           if-no-files-found: error
-          retention-days: 1
+          # "publier" downloads them after the approval, which may wait, and
+          # may be re-run later: kept a week.
+          retention-days: 7
 
   publier:
     name: Publish (after approval)
@@ -197,8 +199,10 @@ jobs:
     needs: publier
     runs-on: ubuntu-latest
     timeout-minutes: 20
+    # No checkout and no read of the repository: no contents permission.
+    # id-token and attestations sign and store the attestation; packages
+    # pushes it next to the image.
     permissions:
-      contents: read
       packages: write
       id-token: write
       attestations: write
@@ -207,7 +211,8 @@ jobs:
         env:
           DIGEST: ${{ needs.publier.outputs.digest }}
         run: |
-          printf '%s' "$DIGEST" | grep -Eqx 'sha256:[0-9a-f]{64}' || { echo "::error::invalid or missing index digest"; exit 1; }
+          # Whole value (a multi-line value is refused, unlike with grep -x).
+          [[ "$DIGEST" =~ ^sha256:[0-9a-f]{64}$ ]] || { echo "::error::invalid or missing index digest"; exit 1; }
           echo "Signing $IMAGE@$DIGEST"
       # push-to-registry reads the registry credentials of docker login.
       - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0

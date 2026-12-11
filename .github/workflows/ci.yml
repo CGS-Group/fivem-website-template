@@ -221,7 +221,7 @@ jobs:
           export DOCKER_METADATA_OUTPUT_JSON="{\"tags\":[\"$IMAGE:$VERSION\"]}"
           export DIGESTS_DIR="$RUNNER_TEMP/ci-digests"
           digest_of() { docker buildx imagetools inspect "$1" --format '{{json .Manifest}}' | jq -r .digest; }
-          printf '%s' "$SOURCE" | grep -Eqx 'sha256:[0-9a-f]{64}'
+          [[ "$SOURCE" =~ ^sha256:[0-9a-f]{64}$ ]]
           mkdir -p "$DIGESTS_DIR" && touch "$DIGESTS_DIR/${SOURCE#sha256:}"
           # 1. First publication: the version tag does not exist yet.
           GITHUB_OUTPUT="$RUNNER_TEMP/index-1" bash tools/release/assemble-index.sh
@@ -241,9 +241,17 @@ jobs:
           docker buildx imagetools create -t "$IMAGE:$VERSION" --annotation "index:org.example.other=1" "$IMAGE@$SOURCE"
           other="$(digest_of "$IMAGE:$VERSION")"
           [ "$other" != "$d1" ]
-          if GITHUB_OUTPUT=/dev/null bash tools/release/assemble-index.sh; then
+          # It must fail for that reason (code 1, message of the guard), not
+          # for another error.
+          code=0
+          out="$(GITHUB_OUTPUT=/dev/null bash tools/release/assemble-index.sh 2>&1)" || code=$?
+          printf '%s\n' "$out"
+          if [ "$code" -eq 0 ]; then
             echo "::error::a version tag pointing to another content was overwritten"; exit 1
           fi
+          [ "$code" -eq 1 ] || { echo "::error::unexpected exit code $code (1 expected: refusal of the guard)"; exit 1; }
+          grep -qF 'est déjà publiée avec un autre contenu' <<< "$out" \
+            || { echo "::error::the release failed, but not because the version tag points to another content"; exit 1; }
           [ "$(digest_of "$IMAGE:$VERSION")" = "$other" ]
           echo "Reproducible index: $d1; a different existing content is refused."
       - name: Start with a named volume and zero variables
@@ -286,7 +294,7 @@ jobs:
       # set, DAC_READ_SEARCH is not.
       - name: Hardened start (compose options)
         env:
-          HARDENING: --security-opt no-new-privileges:true --read-only --tmpfs /tmp --cap-drop ALL --cap-add CHOWN --cap-add DAC_OVERRIDE --cap-add FOWNER --cap-add SETUID --cap-add SETGID
+          HARDENING: --security-opt no-new-privileges:true --read-only --tmpfs /tmp:size=64m --cap-drop ALL --cap-add CHOWN --cap-add DAC_OVERRIDE --cap-add FOWNER --cap-add SETUID --cap-add SETGID
         run: |
           healthy() {
             for _ in $(seq 1 45); do
@@ -359,7 +367,7 @@ jobs:
           run_with() {
             args=""
             for cap in $1; do args="$args --cap-add $cap"; done
-            docker run --rm --security-opt no-new-privileges:true --read-only --tmpfs /tmp --cap-drop ALL $args -v fwt-min:/data fwt:ci true
+            docker run --rm --security-opt no-new-privileges:true --read-only --tmpfs /tmp:size=64m --cap-drop ALL $args -v fwt-min:/data fwt:ci true
           }
           prepare
           run_with "$CAPS"

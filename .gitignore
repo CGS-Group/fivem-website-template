@@ -1,6 +1,9 @@
 # Dependencies
 node_modules/
 
+# Tool state written in the working copy when HOME is unset (gh device id…)
+.local/
+
 # Build artifacts
 dist/
 *.tgz

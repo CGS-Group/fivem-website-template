@@ -28,13 +28,14 @@ import { purgerCacheSsr, tailleCacheSsr, type SourcesRendu } from './ssr.ts'
 import { lienValide, ReglagesSchema } from '../src/content/schemas.ts'
 import { DEFAULTS } from '../src/content/defaults.ts'
 import { creerStatutServeur } from './statut-serveur.ts'
+import { normaliserCodeFivem } from '../src/content/fivem.ts'
 import { log } from './log.ts'
 import { donneesStructurees } from './jsonld.ts'
 import type { Contenus } from '../src/content/schemas.ts'
 import zlib from 'node:zlib'
 import { ATTENTES_MAX_IMAGES, FileTraitements, traiterImage } from './medias.ts'
 import { cleAdresseIp, LimiteurDebit } from './rate-limit.ts'
-import { chargerSecrets } from './secrets.ts'
+import { chargerSecrets, raisonsSecretTrivial, secretTrivial } from './secrets.ts'
 import { avertirSecretNeuf } from './setup.ts'
 import { resserrerDroits } from './migrate.ts'
 import { planifierPurgeSessions, purgerSessionsExpirees } from './auth.ts'
@@ -1528,7 +1529,8 @@ describe('FIC-5 — code FiveM : un seul motif (réglages, FIVEM_SERVER_CODE, re
       expect((await creerStatutServeur({ fetch: fn })(code)).online, code).toBe(true)
       expect(urls, code).toHaveLength(1)
     }
-    for (const code of ['ab', 'abcdefghij1234567', 'abc-12', 'abc 12']) {
+    // Lettres hors ASCII (é, pleine chasse), saut de ligne interne, chemin.
+    for (const code of ['ab', 'abcdefghij1234567', 'abc-12', 'abc 12', 'abcé12', 'ａｂｃ123', 'abc\n12', 'abc/..']) {
       expect(ReglagesSchema.safeParse({ ...base, fivem: code }).success, code).toBe(false)
       expect(() => loadEnv({ FIVEM_SERVER_CODE: code }), code).toThrow()
       const { urls, fn } = appelsFivem()
@@ -1541,6 +1543,11 @@ describe('FIC-5 — code FiveM : un seul motif (réglages, FIVEM_SERVER_CODE, re
     const r = ReglagesSchema.safeParse({ ...base, fivem: 'AbC123' })
     expect(r.success && r.data.fivem).toBe('abc123')
     expect(loadEnv({ FIVEM_SERVER_CODE: 'AbC123' }).FIVEM_SERVER_CODE).toBe('abc123')
+  })
+
+  it('normalisation : espaces autour retirés, minuscules, null si absent ou hors motif', () => {
+    expect(normaliserCodeFivem('  AbC123\n')).toBe('abc123')
+    for (const code of [null, undefined, '', '   ', 'ab', 'abc 123', 'abcé12']) expect(normaliserCodeFivem(code), String(code)).toBeNull()
   })
 
   it('un code déjà enregistré en majuscules est toujours interrogé (en minuscules)', async () => {
@@ -1567,13 +1574,13 @@ describe('SEC-4 — déchiffrement : étiquette de 16 octets et IV de 12 octets 
     }
   })
 
-  it('IV d’une autre longueur que 12 octets : refusé, même correctement chiffré', () => {
-    const iv = randomBytes(16)
+  it.each([16, 8])('IV de %i octets (au lieu de 12) : refusé, même correctement chiffré', (n) => {
+    const iv = randomBytes(n)
     const c = createCipheriv('aes-256-gcm', cle(), iv)
     c.setAAD(Buffer.from('usage'))
     const chiffre = Buffer.concat([c.update('bonjour', 'utf8'), c.final()])
     const jeton = ['v1', b64(iv), b64(c.getAuthTag()), b64(chiffre)].join('.')
-    expect(() => dechiffrer(jeton, SECRET, 'usage')).toThrow()
+    expect(() => dechiffrer(jeton, SECRET, 'usage')).toThrow('valeur chiffrée illisible')
   })
 })
 
@@ -1596,6 +1603,13 @@ describe('SEC-6 — AUTH_SECRET trivial : avertissement fort, démarrage mainten
     ['motif de 10 répété', '0123456789'.repeat(4)],
     ['peu de caractères distincts', 'aabbaabbabababbbaaabbbabababaabbabab'],
     ['suite de caractères', 'abcdefghijklmnopqrstuvwxyz012345'],
+    ['suite de chiffres', '12345678901234567890123456789012'],
+    ['trop court (moins de 32 caractères)', 'k3J9xQ2mP7vR4tY8'],
+    ['valeur d’exemple', 'my-super-secret-key-for-production-2026'],
+    ['valeur d’exemple (change me)', 'Change_Me_Before_Deploying_The_Site!'],
+    ['valeur d’exemple (dev-secret, do-not-use)', 'dev-secret-do-not-use-in-production-0001'],
+    ['valeur d’exemple (test-secret répété)', 'test-secret-test-secret-test-secret!'],
+    ['blocs d’un même caractère répété', 'aaaabbbbccccddddeeeeffff00001111'],
   ])('%s : avertit sans écrire le secret, et démarre', (_nom, secret) => {
     const { s, messages } = charger(secret)
     expect(s.authSecret).toBe(secret)
@@ -1609,9 +1623,53 @@ describe('SEC-6 — AUTH_SECRET trivial : avertissement fort, démarrage mainten
     ['openssl rand -base64 32', randomBytes(32).toString('base64')],
     ['openssl rand -hex 32', randomBytes(32).toString('hex')],
     ['base64url de 48 caractères', randomBytes(36).toString('base64url')],
+    // Chiffres seuls, longs et aléatoires : il manque souvent un chiffre (9 ici,
+    // 2 dans le second), ce qui ne rend pas le secret devinable.
+    ['32 chiffres aléatoires', '63760226453688465116465475654312'],
+    ['48 chiffres aléatoires', '793003635719710999081365657374408173173990447700'],
+    // Courte suite descendante (76543) par hasard : signalé à tort par la CI.
+    ['32 chiffres aléatoires avec une courte suite', '54654237571465612765433223123764'],
+    ['64 chiffres tirés au sort', Array.from(randomBytes(64), (o) => String(o % 10)).join('')],
   ])('secret aléatoire (%s) : aucun avertissement', (_nom, secret) => {
     const { messages } = charger(secret)
     expect(messages.filter((m) => m.includes('AUTH_SECRET'))).toEqual([])
+  })
+
+  // Générateur semé (mulberry32) : un échec est reproductible avec la même graine.
+  const octetsSemes = (graine: number) => {
+    let a = graine >>> 0
+    const suivant = () => {
+      a = (a + 0x6d2b79f5) >>> 0
+      let t = a
+      t = Math.imul(t ^ (t >>> 15), t | 1)
+      t ^= t + Math.imul(t ^ (t >>> 7), t | 61)
+      return ((t ^ (t >>> 14)) >>> 0) & 0xff
+    }
+    return (n: number) => Buffer.from(Array.from({ length: n }, suivant))
+  }
+
+  it('aucun faux positif sur des tirages aléatoires semés (chiffres, hex, base64, base64url)', () => {
+    const octets = octetsSemes(0x5ec6)
+    const chiffres = (n: number) => {
+      let r = ''
+      while (r.length < n) for (const o of octets(n)) if (o < 250 && r.length < n) r += String(o % 10)
+      return r
+    }
+    const sortes: [string, () => string][] = [
+      ['32 chiffres', () => chiffres(32)],
+      ['40 chiffres', () => chiffres(40)],
+      ['hex 64', () => octets(32).toString('hex')],
+      ['base64 de 32 octets', () => octets(32).toString('base64')],
+      ['base64url de 36 octets', () => octets(36).toString('base64url')],
+    ]
+    for (const [nom, tirer] of sortes) {
+      const fautifs: string[] = []
+      for (let i = 0; i < 20_000; i++) {
+        const secret = tirer()
+        if (secretTrivial(secret)) fautifs.push(`${secret} (${raisonsSecretTrivial(secret).join(', ')})`)
+      }
+      expect(fautifs, nom).toEqual([])
+    }
   })
 })
 
@@ -1624,6 +1682,56 @@ describe('Lot D — voisins des lots précédents', () => {
     expect(umask).toBeLessThan(source.indexOf('appliquerMigrations('))
   })
 
+  // Effet réel : un serveur lancé sous umask 022 (fichiers 644 par défaut) ne
+  // crée que des fichiers lisibles par son seul propriétaire.
+  it.skipIf(process.platform === 'win32')(
+    'umask 077 effectif : un fichier créé par le serveur démarré n’est lisible que par son propriétaire',
+    async () => {
+      const { execFileSync } = await import('node:child_process')
+      const racine = path.resolve(import.meta.dirname, '..')
+      const dossier = fs.mkdtempSync(path.join(os.tmpdir(), 'fwt-umask-'))
+      try {
+        const script = path.join(dossier, 'demarrer.mts')
+        fs.writeFileSync(
+          script,
+          `import fs from 'node:fs'
+import path from 'node:path'
+import { demarrer } from ${JSON.stringify(path.join(racine, 'server', 'main.ts'))}
+const serveur = await demarrer({
+  racine: ${JSON.stringify(racine)},
+  dev: false,
+  sources: async () => ({ sources: { gabarit: async () => '', rendu: async () => async () => ({ html: '', status: 200 }) } }),
+  dossierStatique: null,
+})
+// Comme un envoi d'image (medias.ts) : dossier et fichier créés sans mode explicite.
+const envois = path.join(process.env.DATA_DIR, 'uploads')
+fs.mkdirSync(envois, { recursive: true })
+fs.writeFileSync(path.join(envois, 'image.webp'), 'x')
+const mode = (p) => (fs.statSync(p).mode & 0o777).toString(8)
+console.log('MODES ' + JSON.stringify({ fichier: mode(path.join(envois, 'image.webp')), dossier: mode(envois) }))
+serveur.close()
+process.exit(0)
+`,
+        )
+        const env: NodeJS.ProcessEnv = { PATH: process.env.PATH, HOME: process.env.HOME, DATA_DIR: path.join(dossier, 'data'), PORT: '0', HOST: '127.0.0.1' }
+        // Dossier courant vide : un .env de développement n'est pas lu.
+        const tsx = import.meta.resolve('tsx')
+        const sortie = execFileSync('/bin/sh', ['-c', 'umask 022 && exec "$0" --import "$1" "$2"', process.execPath, tsx, script], {
+          cwd: dossier,
+          env,
+          encoding: 'utf8',
+          timeout: 60_000,
+        })
+        const ligne = sortie.split('\n').find((l) => l.startsWith('MODES '))
+        expect(ligne, sortie).toBeDefined()
+        expect(JSON.parse(ligne!.slice('MODES '.length))).toEqual({ fichier: '600', dossier: '700' })
+      } finally {
+        fs.rmSync(dossier, { recursive: true, force: true })
+      }
+    },
+    90_000,
+  )
+
   it('la purge quotidienne supprime aussi les vérifications better-auth expirées', async () => {
     const dans = (ms: number) => new Date(Date.now() + ms)
     await db.verification.create({ data: { id: 'v-vieille', identifier: 'etat-oauth', value: 'x', expiresAt: dans(-1000) } })
@@ -1632,15 +1740,30 @@ describe('Lot D — voisins des lots précédents', () => {
     expect((await db.verification.findMany()).map((v) => v.id)).toEqual(['v-active'])
   })
 
+  it('purge des vérifications : expirée à l’instant même supprimée, une milliseconde plus tard gardée', async () => {
+    await db.verification.deleteMany()
+    const t = new Date('2030-01-01T00:00:00.000Z')
+    await db.verification.create({ data: { id: 'v-pile', identifier: 'etat-oauth', value: 'x', expiresAt: t } })
+    await db.verification.create({ data: { id: 'v-apres', identifier: 'etat-oauth', value: 'y', expiresAt: new Date(t.getTime() + 1) } })
+    await purgerSessionsExpirees(db, t)
+    expect((await db.verification.findMany()).map((v) => v.id)).toEqual(['v-apres'])
+    await db.verification.deleteMany()
+  })
+
   it('fichiers précompressés .zst jamais servis tels quels', async () => {
     const dossier = fs.mkdtempSync(path.join(os.tmpdir(), 'fwt-zst-'))
     try {
       fs.writeFileSync(path.join(dossier, 'index.html.zst'), 'gabarit-zst')
       fs.writeFileSync(path.join(dossier, 'app.js.zst'), 'script-zst')
       const app = creerApp({ db, env: envTest(), secrets: SECRETS_TEST, auth: authSimulee(db), sources: sourcesTest(), dossierStatique: dossier, dev: false })
-      for (const chemin of ['/index.html.zst', '/app.js.zst', '/APP.JS.ZST']) {
-        const texte = await (await app.request(chemin)).text()
-        expect(texte, chemin).not.toMatch(/-zst$/)
+      fs.mkdirSync(path.join(dossier, 'assets'))
+      fs.writeFileSync(path.join(dossier, 'assets', 'app.js.zst'), 'asset-zst')
+      for (const chemin of ['/index.html.zst', '/app.js.zst', '/APP.JS.ZST', '/assets/app.js.zst']) {
+        // Même quand le navigateur annonce zstd.
+        for (const entetes of [{}, { 'Accept-Encoding': 'zstd, br, gzip' }] as Record<string, string>[]) {
+          const texte = await (await app.request(chemin, { headers: entetes })).text()
+          expect(texte, `${chemin} ${JSON.stringify(entetes)}`).not.toMatch(/-zst$/)
+        }
       }
     } finally {
       fs.rmSync(dossier, { recursive: true, force: true })

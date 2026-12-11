@@ -2,6 +2,7 @@
 .git
 .github
 .claude
+.local
 node_modules
 dist
 data

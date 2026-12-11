@@ -23,7 +23,7 @@ await executer(() => {
   if (options.ref === undefined || options.expected === undefined) throw new Erreur('--ref et --expected sont obligatoires')
   const r = spawnSync('docker', ['buildx', 'imagetools', 'inspect', options.ref, '--format', '{{json .Manifest}}'], { encoding: 'utf8' })
   if (r.error) throw new Erreur(`docker introuvable : ${r.error.message}`)
-  const existante = lireInspection({ statut: r.status, sortie: r.stdout, erreur: r.stderr })
+  const existante = lireInspection({ ref: options.ref, statut: r.status, sortie: r.stdout, erreur: r.stderr })
   const decision = deciderPublication(options.expected, existante)
   return decision === 'nouvelle'
     ? `OK : ${options.ref} n'existe pas encore, l'index ${options.expected} va être publié.`

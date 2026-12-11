@@ -24,9 +24,17 @@ erreur() {
   if [ "${GITHUB_ACTIONS:-}" = true ]; then echo "::error::$1" >&2; else echo "Refusé : $1" >&2; fi
 }
 
-printf '%s' "${REPO:-}" | grep -Eqx '[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+' || { erreur "REPO invalide"; exit 2; }
-printf '%s' "${SHA:-}" | grep -Eqx '[0-9a-f]{40}' || { erreur "SHA invalide (40 caractères hexadécimaux attendus)"; exit 2; }
-printf '%s' "$WORKFLOW" | grep -Eqx '[A-Za-z0-9_.-]+\.ya?ml' || { erreur "WORKFLOW invalide"; exit 2; }
+# Valeur entière conforme au motif (ERE) : grep -x validerait chaque ligne
+# séparément, donc tout saut de ligne est d'abord refusé.
+conforme() {
+  case $2 in *'
+'*) return 1 ;; esac
+  printf '%s' "$2" | grep -Eqx -- "$1"
+}
+
+conforme '[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+' "${REPO:-}" || { erreur "REPO invalide"; exit 2; }
+conforme '[0-9a-f]{40}' "${SHA:-}" || { erreur "SHA invalide (40 caractères hexadécimaux attendus)"; exit 2; }
+conforme '[A-Za-z0-9_.-]+\.ya?ml' "$WORKFLOW" || { erreur "WORKFLOW invalide"; exit 2; }
 
 debut=$(date +%s)
 while :; do

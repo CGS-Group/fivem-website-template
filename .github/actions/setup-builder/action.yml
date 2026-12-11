@@ -25,7 +25,9 @@ runs:
         pins="$GITHUB_WORKSPACE/.github/buildkit/Dockerfile"
         lire() {
           ref="$(awk -v nom="$1" 'toupper($1) == "FROM" && tolower($3) == "as" && $4 == nom { print $2 }' "$pins")"
-          if ! printf '%s' "$ref" | grep -Eqx '[a-z0-9]+([._/-][a-z0-9]+)*:[A-Za-z0-9._-]+@sha256:[0-9a-f]{64}'; then
+          # Whole value: two FROM lines with the same name give two lines,
+          # refused here (grep -x would have accepted each line).
+          if ! [[ "$ref" =~ ^[a-z0-9]+([._/-][a-z0-9]+)*:[A-Za-z0-9._-]+@sha256:[0-9a-f]{64}$ ]]; then
             echo "::error file=.github/buildkit/Dockerfile::image « $1 » absente, en double ou non épinglée par empreinte sha256"
             exit 1
           fi

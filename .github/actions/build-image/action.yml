@@ -59,7 +59,7 @@ runs:
         PLATFORM: ${{ inputs.platform }}
       run: |
         set -euo pipefail
-        if ! printf '%s' "$DIGEST" | grep -Eqx 'sha256:[0-9a-f]{64}'; then
+        if ! [[ "$DIGEST" =~ ^sha256:[0-9a-f]{64}$ ]]; then
           echo "::error::empreinte d'image absente ou invalide pour $PLATFORM"
           exit 1
         fi

@@ -4,7 +4,7 @@
 // déjà publiée, reproductibilité. Le vrai assemblage contre un registre est
 // exercé par le job « docker » de ci.yml.
 //   node --test tools/release/*.test.mjs
-import { test, before } from 'node:test'
+import { test, before, after } from 'node:test'
 import assert from 'node:assert/strict'
 import { createHash } from 'node:crypto'
 import { execFileSync, spawnSync } from 'node:child_process'
@@ -59,6 +59,9 @@ before(() => {
   writeFileSync(join(bin, 'docker'), FAUX_DOCKER)
   chmodSync(join(bin, 'docker'), 0o755)
 })
+
+// Dépôt jetable, faux docker et essais : tout est supprimé à la fin.
+after(() => rmSync(racine, { recursive: true, force: true }))
 
 function lancer({ digests = [AMD, ARM], extra = {}, pushed = ATTENDUE } = {}) {
   const dossier = mkdtempSync(join(racine, 'essai-'))
@@ -152,6 +155,15 @@ test('registre illisible : rien n\'est poussé', () => {
   assert.equal(pousse(r.journal), false)
 })
 
+test('autre « not found » que l\'étiquette demandée : rien n\'est poussé', () => {
+  for (const erreur of ['ERROR: failed to authorize: token endpoint not found', `ERROR: ${IMAGE}:9.9.9: not found`]) {
+    const r = lancer({ extra: { FAKE_INSPECT_ERROR: erreur } })
+    assert.equal(r.code, 2, r.out)
+    assert.match(r.out, /lecture de l'étiquette de version sur le registre impossible/)
+    assert.equal(pousse(r.journal), false, erreur)
+  }
+})
+
 test('index publié différent de celui calculé : échec', () => {
   const r = lancer({ pushed: AUTRE })
   assert.notEqual(r.code, 0)
@@ -171,4 +183,19 @@ test('étiquette de version absente des étiquettes calculées : rien n\'est fai
   const r = lancer({ extra: { DOCKER_METADATA_OUTPUT_JSON: JSON.stringify({ tags: [`${IMAGE}:latest`] }) } })
   assert.notEqual(r.code, 0)
   assert.deepEqual(r.journal, [])
+})
+
+// Le job « docker » de ci.yml exerce le refus contre un vrai registre : il
+// doit vérifier la cause de l'échec (code 1 et message du garde-fou), pas
+// seulement l'échec.
+test('CI : le cas « contenu différent » vérifie le code et le message du refus', () => {
+  const ci = readFileSync(join(ICI, '..', '..', '.github', 'workflows', 'ci.yml'), 'utf8')
+  const etape = ci.slice(ci.indexOf('# 3. The version tag already points to another content'), ci.indexOf('Reproducible index: $d1'))
+  assert.match(etape, /\[ "\$code" -eq 1 \]/)
+  const m = etape.match(/grep -qF '([^']+)'/)
+  assert.ok(m, 'message attendu absent du test de la CI')
+  assert.ok(readFileSync(join(ICI, 'lib.mjs'), 'utf8').includes(m[1]), `« ${m[1]} » n'est pas le message de lib.mjs`)
+  const r = lancer({ extra: { FAKE_EXISTING: AUTRE } })
+  assert.equal(r.code, 1)
+  assert.ok(r.out.includes(m[1]), r.out)
 })

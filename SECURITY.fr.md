@@ -100,8 +100,11 @@ puis reconstruction de sa propre image).
   d'activité. Ne partagez pas les journaux
   tant que le mode secours est ouvert.
 - Si vous définissez `AUTH_SECRET` vous-même, prenez une valeur aléatoire,
-  par exemple la sortie de `openssl rand -base64 32`. Une valeur triviale
-  (peu de caractères distincts, motif répété, suite comme `abcd…`) démarre
+  par exemple la sortie de `openssl rand -base64 32`. Une valeur de moins
+  de 32 caractères est refusée : le serveur ne démarre pas. Une valeur assez
+  longue mais triviale (moins de 4 caractères distincts, motif répété, suite
+  comme `abcd…` ou `1234…`, blocs d'un même caractère comme `aaaabbbb…`,
+  valeur d'exemple comme `change-me` ou `dev-secret`) démarre
   quand même, pour qu'une mise à jour ne casse jamais une installation, mais
   un avertissement fort s'affiche à chaque démarrage (le secret lui-même
   n'est jamais écrit dans les journaux) : remplacez-la (cela déclenche le
@@ -122,7 +125,9 @@ puis reconstruction de sa propre image).
 - Les fichiers compose fournis (`docker-compose.yml`,
   `docker-compose.caddy.yml` et celui qu'écrit `install.sh`) durcissent le
   conteneur du site : `no-new-privileges`, système de fichiers racine en
-  lecture seule (seuls `/data` et un `/tmp` en mémoire sont inscriptibles),
+  lecture seule (seuls `/data` et un `/tmp` en mémoire de 64 Mo sont
+  inscriptibles : `DATA_DIR` et le fichier de `DATABASE_URL` doivent donc
+  rester sous `/data`),
   toutes les capacités retirées sauf les cinq dont le point d'entrée a besoin
   en root (`CHOWN`, `DAC_OVERRIDE`, `FOWNER`, `SETUID`, `SETGID`) ; le
   processus du serveur n'en a aucune. La CI démarre l'image avec exactement

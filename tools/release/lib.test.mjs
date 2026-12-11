@@ -135,14 +135,47 @@ const D1 = `sha256:${'1'.repeat(64)}`
 const D2 = `sha256:${'2'.repeat(64)}`
 
 test('inspection du registre : empreinte existante, absente, ou erreur', () => {
-  assert.equal(lireInspection({ statut: 0, sortie: JSON.stringify({ digest: D1, manifests: [] }), erreur: '' }), D1)
-  assert.equal(lireInspection({ statut: 1, sortie: '', erreur: 'ERROR: ghcr.io/o/i:1.2.3: not found\n' }), null)
-  assert.equal(lireInspection({ statut: 1, sortie: '', erreur: 'ERROR: MANIFEST_UNKNOWN: manifest unknown' }), null)
-  assert.throws(() => lireInspection({ statut: 1, sortie: '', erreur: 'ERROR: unauthorized: authentication required' }), Erreur)
-  assert.throws(() => lireInspection({ statut: 1, sortie: '', erreur: 'dial tcp: i/o timeout' }), Erreur)
-  assert.throws(() => lireInspection({ statut: null, sortie: '', erreur: '' }), Erreur)
-  assert.throws(() => lireInspection({ statut: 0, sortie: 'pas du json', erreur: '' }), Erreur)
-  assert.throws(() => lireInspection({ statut: 0, sortie: JSON.stringify({ digest: 'sha256:court' }), erreur: '' }), Erreur)
+  const ref = 'ghcr.io/o/i:1.2.3'
+  const lire = (statut, sortie, erreur) => lireInspection({ ref, statut, sortie, erreur })
+  assert.equal(lire(0, JSON.stringify({ digest: D1, manifests: [] }), ''), D1)
+  assert.throws(() => lire(1, '', 'ERROR: unauthorized: authentication required'), Erreur)
+  assert.throws(() => lire(1, '', 'dial tcp: i/o timeout'), Erreur)
+  assert.throws(() => lire(null, '', ''), Erreur)
+  assert.throws(() => lire(0, 'pas du json', ''), Erreur)
+  assert.throws(() => lire(0, JSON.stringify({ digest: 'sha256:court' }), ''), Erreur)
+})
+
+test('inspection du registre : « absente » seulement pour le manifeste demandé', () => {
+  const ref = 'ghcr.io/o/i:1.2.3'
+  const lire = (erreur) => lireInspection({ ref, statut: 1, sortie: '', erreur })
+  // Étiquette manquante : message de buildx (résolveur containerd) sur la référence demandée.
+  for (const erreur of [
+    'ERROR: ghcr.io/o/i:1.2.3: not found\n',
+    'ghcr.io/o/i:1.2.3: not found',
+    'WARNING: avertissement sans rapport\nERROR: ghcr.io/o/i:1.2.3: not found\n',
+    'ERROR: ghcr.io/o/i:1.2.3: manifest unknown',
+    'ERROR: ghcr.io/o/i:1.2.3: MANIFEST_UNKNOWN: manifest unknown',
+  ]) {
+    assert.equal(lire(erreur), null, erreur)
+  }
+  // Toute autre erreur, même avec « not found » ou « manifest unknown » : échec.
+  for (const erreur of [
+    'ERROR: MANIFEST_UNKNOWN: manifest unknown',
+    'ERROR: ghcr.io/o/i:9.9.9: not found',
+    'ERROR: ghcr.io/o/i:1.2.3-rc.1: not found',
+    'ERROR: ghcr.io/o/i:1.2.: not found',
+    'ERROR: failed to authorize: failed to fetch oauth token: token endpoint not found',
+    'ERROR: unexpected status from HEAD request to https://ghcr.io/v2/o/i/manifests/1.2.3: 404 Not Found',
+    '404 page not found',
+    'ERROR: dial tcp: lookup ghcr.io: no such host (not found)',
+    'ERROR: ghcr.io/o/i:1.2.3: not found\nERROR: et une autre erreur',
+    'ERROR: ghcr.io/o/i:1.2.3: not found: blob sha256:abc',
+    '',
+  ]) {
+    assert.throws(() => lire(erreur), Erreur, erreur)
+  }
+  // Une référence ressemblante ne passe pas (points du nom échappés).
+  assert.throws(() => lireInspection({ ref: 'ghcr.io/o/i:1.2.3', statut: 1, sortie: '', erreur: 'ERROR: ghcrXio/o/i:1.2.3: not found' }), Erreur)
 })
 
 test('garde-fou : nouvelle version, même contenu (relance), contenu différent (refus)', () => {
