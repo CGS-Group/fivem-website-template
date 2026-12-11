@@ -5,6 +5,9 @@
 name: setup-builder
 description: Buildx with the pinned BuildKit engine, Dockerfile frontend and SBOM scanner
 outputs:
+  buildkit:
+    description: Pinned BuildKit engine image (for an extra builder, as in the CI)
+    value: ${{ steps.pins.outputs.buildkit }}
   frontend:
     description: Pinned Dockerfile frontend (pass it as the BUILDKIT_SYNTAX build argument)
     value: ${{ steps.pins.outputs.frontend }}
