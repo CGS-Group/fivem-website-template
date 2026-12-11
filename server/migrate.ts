@@ -49,6 +49,31 @@ export async function sauvegarderBase(
   return cible
 }
 
+/**
+ * Resserre les droits au démarrage (hors Windows) : DATA_DIR en 700, la base
+ * et ses fichiers -wal / -shm en 600, même si le dossier existait déjà avec
+ * des droits plus ouverts. Un volume qui refuse chmod n'empêche pas le
+ * démarrage : avertissement seulement.
+ */
+export function resserrerDroits(dataDir: string, fichierBase: string, avertir: (m: string) => void): void {
+  if (process.platform === 'win32') return
+  const cibles: [string, number][] = [
+    [dataDir, 0o700],
+    [fichierBase, 0o600],
+    [`${fichierBase}-wal`, 0o600],
+    [`${fichierBase}-shm`, 0o600],
+  ]
+  for (const [chemin, mode] of cibles) {
+    try {
+      fs.chmodSync(chemin, mode)
+    } catch (err) {
+      const code = (err as NodeJS.ErrnoException).code
+      if (code === 'ENOENT') continue
+      avertir(`Droits de ${chemin} non resserrés (${mode.toString(8)}) : ${code ?? (err as Error).message}. Vérifiez qu'il n'est lisible que par l'utilisateur du serveur.`)
+    }
+  }
+}
+
 /** Applique les migrations en attente avec le CLI Prisma (dépendance de production). */
 export function appliquerMigrations(appRoot: string, databaseUrl: string): void {
   const require = createRequire(import.meta.url)

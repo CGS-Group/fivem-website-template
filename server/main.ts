@@ -8,7 +8,7 @@ import { getRequestListener } from '@hono/node-server'
 import { EnvError, loadEnv } from './env.ts'
 import { chargerSecrets, genererCodeInstallation } from './secrets.ts'
 import { ouvrirBase } from './db.ts'
-import { appliquerMigrations, cheminBase, sauvegarderBase } from './migrate.ts'
+import { appliquerMigrations, cheminBase, resserrerDroits, sauvegarderBase } from './migrate.ts'
 import { creerGestionnaireAuth, recalculerRoles } from './auth.ts'
 import { creerApp } from './app.ts'
 import { avertirSecretNeuf, etatSecours, installationTerminee, modeSetup } from './setup.ts'
@@ -53,6 +53,8 @@ export async function demarrer(opts: OptionsDemarrage): Promise<Server> {
   appliquerMigrations(opts.racine, databaseUrl)
 
   const db = await ouvrirBase(databaseUrl)
+  // Base ouverte (fichiers -wal et -shm créés) : droits ramenés à 700 / 600 (cf. SEC-3).
+  resserrerDroits(env.dataDir, fichierBase, (m) => log.warn(m))
   // Secret neuf alors que la base contient déjà une installation (cf. SEC-2).
   await avertirSecretNeuf(db, secrets, (m) => log.warn(m))
   // Rôles recalculés avec la configuration courante (ID retiré de

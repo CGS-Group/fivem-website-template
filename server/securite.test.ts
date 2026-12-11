@@ -35,6 +35,7 @@ import { ATTENTES_MAX_IMAGES, FileTraitements, traiterImage } from './medias.ts'
 import { cleAdresseIp, LimiteurDebit } from './rate-limit.ts'
 import { chargerSecrets } from './secrets.ts'
 import { avertirSecretNeuf } from './setup.ts'
+import { resserrerDroits } from './migrate.ts'
 
 let db: Db
 let fermer: () => Promise<void>
@@ -1319,5 +1320,43 @@ describe('SEC-2 — secrets : avertissements, rien supprimé', () => {
     const relu: string[] = []
     await avertirSecretNeuf(db, { ...neuf, authSecretGenere: false }, (m) => relu.push(m))
     expect(relu).toEqual([])
+  })
+})
+
+describe.skipIf(process.platform === 'win32')('SEC-3 — droits du dossier de données et de la base', () => {
+  let tmp: string
+  beforeEach(() => {
+    tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'fwt-sec3-'))
+  })
+  afterEach(() => {
+    vi.restoreAllMocks()
+    fs.rmSync(tmp, { recursive: true, force: true })
+  })
+
+  it('DATA_DIR ramené à 700, app.db, -wal et -shm à 600', () => {
+    const dataDir = path.join(tmp, 'data')
+    fs.mkdirSync(dataDir)
+    fs.chmodSync(dataDir, 0o755)
+    const base = path.join(dataDir, 'app.db')
+    for (const f of [base, `${base}-wal`, `${base}-shm`]) {
+      fs.writeFileSync(f, '')
+      fs.chmodSync(f, 0o644)
+    }
+    resserrerDroits(dataDir, base, () => {})
+    expect(fs.statSync(dataDir).mode & 0o777).toBe(0o700)
+    for (const f of [base, `${base}-wal`, `${base}-shm`]) expect(fs.statSync(f).mode & 0o777).toBe(0o600)
+  })
+
+  it('fichiers absents ignorés ; chmod impossible : avertissement, le démarrage continue', () => {
+    const dataDir = path.join(tmp, 'data')
+    fs.mkdirSync(dataDir)
+    const base = path.join(dataDir, 'app.db')
+    fs.writeFileSync(base, '')
+    vi.spyOn(fs, 'chmodSync').mockImplementation(() => {
+      throw Object.assign(new Error('EPERM'), { code: 'EPERM' })
+    })
+    const avertissements: string[] = []
+    expect(() => resserrerDroits(dataDir, base, (m) => avertissements.push(m))).not.toThrow()
+    expect(avertissements.length).toBeGreaterThanOrEqual(1)
   })
 })
