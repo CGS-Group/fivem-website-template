@@ -153,7 +153,10 @@ puis reconstruction de sa propre image).
   nom est retiré des entrées qui le concernaient. Les sauvegardes
   automatiques de `backups/` (les 5 dernières) le contiennent encore jusqu'à
   leur remplacement, tout comme vos propres sauvegardes hors du serveur. Le
-  compte est recréé si la personne se reconnecte.
+  compte est recréé si la personne se reconnecte, et retrouve son rôle s'il
+  est encore listé dans `ADMIN_DISCORD_IDS` ou a encore un rôle du serveur
+  Discord configuré : pour retirer l'accès, retirez l'identifiant de la
+  variable ou le rôle sur Discord.
 
 ## Mesures en place
 
@@ -167,8 +170,8 @@ puis reconstruction de sa propre image).
   assainis à l'écriture (liens `http(s)`/`mailto`/relatifs seulement, vidéos
   YouTube seulement), revérifiés à l'affichage.
 - Images : type réel vérifié (signature), SVG refusé, ré-encodage WebP
-  (métadonnées retirées), taille et nombre de pixels plafonnés, noms
-  aléatoires.
+  (métadonnées retirées), taille (`UPLOAD_MAX_MB`) et nombre de pixels
+  (25 mégapixels) plafonnés, une image traitée à la fois, noms aléatoires.
 - Appels sortants (statut FiveM, membres Discord) : hôtes fixes, codes
   validés, redirections refusées, délai et taille de réponse bornés, cache de
   60 s. Le navigateur des visiteurs ne contacte ni FiveM ni Discord.

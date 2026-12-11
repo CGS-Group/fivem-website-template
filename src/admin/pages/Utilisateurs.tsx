@@ -146,7 +146,7 @@ export default function Utilisateurs({ user }: { user: UtilisateurVue }) {
         open={aSupprimer !== null}
         onClose={() => setASupprimer(null)}
         titre="Supprimer ce compte ?"
-        description="Le compte, ses sessions et sa liaison Discord sont effacés définitivement. Les contenus qu'il a modifiés restent, sans auteur. S'il se reconnecte, un nouveau compte est créé, sans rôle donné ici."
+        description="Le compte, ses sessions et sa liaison Discord sont effacés définitivement. Les contenus qu'il a modifiés restent, sans auteur. S'il se reconnecte, un nouveau compte est créé, sans rôle donné ici ; il retrouve un rôle s'il est encore dans ADMIN_DISCORD_IDS ou a un rôle Discord configuré."
         taille="sm"
         pied={
           <>
