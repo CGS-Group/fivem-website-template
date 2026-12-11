@@ -8,7 +8,9 @@
 #   1. installs Docker with the official script (get.docker.com) if missing;
 #   2. asks for your domain (or takes it as the first argument);
 #   3. writes /opt/fivem-website-template/docker-compose.yml (site + Caddy,
-#      automatic HTTPS) and its .env file;
+#      automatic HTTPS) and its .env file (variables you add to .env are kept
+#      and passed to the site; a docker-compose.yml you changed by hand is
+#      backed up before being rewritten);
 #   4. pulls the images, starts everything and prints the setup code.
 #
 # Before running it, point your domain's DNS record (A, and AAAA if you have
@@ -66,7 +68,10 @@ DOMAIN="${DOMAIN#http://}"
 DOMAIN="${DOMAIN#https://}"
 DOMAIN="${DOMAIN%%/*}"
 DOMAIN="$(printf '%s' "$DOMAIN" | tr '[:upper:]' '[:lower:]')"
-if ! printf '%s' "$DOMAIN" | grep -Eq '^([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z0-9-]{2,63}$'; then
+# Whole value checked (a line break or any other character is refused): the
+# domain is written to .env and used in the Caddy command.
+domain_re='^([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z0-9-]{2,63}$'
+if [[ ! "$DOMAIN" =~ $domain_re ]]; then
   die "\"$DOMAIN\" is not a valid domain name (expected something like play.my-server.com)."
 fi
 
@@ -96,7 +101,7 @@ fi
 if ! getent ahosts "$DOMAIN" >/dev/null 2>&1; then
   warn "$DOMAIN does not resolve yet: HTTPS will work once its DNS record points to this server."
 fi
-if command -v ufw >/dev/null 2>&1 && ufw status 2>/dev/null | grep -q '^Status: active'; then
+if command -v ufw >/dev/null 2>&1 && grep -q '^Status: active' <<<"$(ufw status 2>/dev/null || true)"; then
   info "Firewall (ufw) active: opening ports 80 and 443."
   ufw allow 80/tcp >/dev/null
   ufw allow 443/tcp >/dev/null
@@ -113,10 +118,16 @@ chmod 600 .env
 sed -i -e '/^DOMAIN=/d' -e '/^IMAGE=/d' .env
 printf 'DOMAIN=%s\nIMAGE=%s\n' "$DOMAIN" "$IMAGE" >>.env
 
-# Same content as docker-compose.caddy.yml in the repository.
-cat >docker-compose.yml <<'YAML'
-# FiveM Website Template with Caddy (automatic HTTPS). Written by install.sh.
-# Variables are read from the .env file next to this one.
+# Same services as docker-compose.caddy.yml in the repository, plus env_file:
+# the variables of .env reach the site. Written to a temporary file first; an
+# existing docker-compose.yml that differs (changed by hand) is kept as a
+# timestamped copy before being replaced.
+compose_tmp="$(mktemp docker-compose.yml.XXXXXX)"
+cat >"$compose_tmp" <<'YAML'
+# FiveM Website Template with Caddy (automatic HTTPS). Written by install.sh:
+# running it again rewrites this file (a changed copy is backed up first).
+# Add your own variables to the .env file next to this one, not here: the
+# site receives them (env_file), then run docker compose up -d.
 #
 #   docker compose logs site          # setup code, errors
 #   docker compose pull && docker compose up -d   # update
@@ -124,12 +135,12 @@ services:
   site:
     image: ${IMAGE:-ghcr.io/cgs-group/fivem-website-template:latest}
     restart: unless-stopped
+    # Optional variables (see .env.example in the repository), e.g.
+    # ADMIN_DISCORD_IDS=your-discord-user-id or FIVEM_SERVER_CODE=abc123.
+    env_file: .env
     environment:
       TRUST_PROXY: "1"
       SITE_URL: https://${DOMAIN:?set DOMAIN in .env}
-      # Optional variables: see .env.example in the repository.
-      # ADMIN_DISCORD_IDS: "your-discord-user-id"
-      # FIVEM_SERVER_CODE: ""
     volumes:
       - fwt-data:/data
 
@@ -152,6 +163,14 @@ volumes:
   caddy-data:
   caddy-config:
 YAML
+chmod 644 "$compose_tmp"
+if [ -f docker-compose.yml ] && ! cmp -s "$compose_tmp" docker-compose.yml; then
+  backup="docker-compose.yml.bak-$(date +%Y%m%d-%H%M%S)"
+  cp -p docker-compose.yml "$backup"
+  warn "docker-compose.yml differed from the generated file (changed by hand?): previous version kept as $INSTALL_DIR/$backup."
+  warn "Put your own variables in $INSTALL_DIR/.env: they are kept and passed to the site."
+fi
+mv -f "$compose_tmp" docker-compose.yml
 
 # ─── Start ───────────────────────────────────────────────────────────────────
 bold "Downloading images and starting…"

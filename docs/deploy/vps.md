@@ -21,7 +21,7 @@ sudo bash install.sh play.my-server.com
 Without an argument, the script asks for the domain. It:
 
 1. installs Docker with the official script (`get.docker.com`) if it is missing;
-2. writes `/opt/fivem-website-template/docker-compose.yml` (site + Caddy) and `.env` (`DOMAIN=…`);
+2. writes `/opt/fivem-website-template/docker-compose.yml` (site + Caddy) and `.env` (`DOMAIN=…`); if `docker-compose.yml` was changed by hand, the previous version is kept as `docker-compose.yml.bak-<date>`;
 3. opens ports 80/443 if `ufw` is active;
 4. pulls the images, starts them and prints the address and the **setup code**.
 
@@ -39,7 +39,7 @@ Run them from `/opt/fivem-website-template`:
 | Stop / start | `docker compose stop` / `docker compose up -d` |
 | Change the domain | `sudo bash install.sh new-domain.com` |
 
-To add optional variables (see [`.env.example`](../../.env.example)), edit the `environment:` block of the `site` service in `docker-compose.yml`, then run `docker compose up -d`.
+To add optional variables (see [`.env.example`](../../.env.example)), add them to `/opt/fivem-website-template/.env` (one `NAME=value` per line), then run `docker compose up -d`. The site receives every variable of this file, and running `install.sh` again keeps them. Do not edit `docker-compose.yml`: `install.sh` rewrites it.
 
 ## Troubleshooting
 

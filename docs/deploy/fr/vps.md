@@ -21,7 +21,7 @@ sudo bash install.sh jouer.mon-serveur.fr
 Sans argument, le script demande le domaine. Il :
 
 1. installe Docker avec le script officiel (`get.docker.com`) s'il manque ;
-2. écrit `/opt/fivem-website-template/docker-compose.yml` (site + Caddy) et `.env` (`DOMAIN=…`) ;
+2. écrit `/opt/fivem-website-template/docker-compose.yml` (site + Caddy) et `.env` (`DOMAIN=…`) ; si `docker-compose.yml` a été modifié à la main, l'ancienne version est gardée sous `docker-compose.yml.bak-<date>` ;
 3. ouvre les ports 80/443 si `ufw` est actif ;
 4. télécharge les images, les démarre et affiche l'adresse et le **code d'installation**.
 
@@ -39,7 +39,7 @@ Ouvrez `https://jouer.mon-serveur.fr/setup` et suivez l'assistant ([Premier lanc
 | Arrêt / démarrage | `docker compose stop` / `docker compose up -d` |
 | Changer de domaine | `sudo bash install.sh nouveau-domaine.fr` |
 
-Pour ajouter des variables facultatives (voir [`.env.example`](../../../.env.example)), modifiez le bloc `environment:` du service `site` dans `docker-compose.yml`, puis `docker compose up -d`.
+Pour ajouter des variables facultatives (voir [`.env.example`](../../../.env.example)), ajoutez-les dans `/opt/fivem-website-template/.env` (une ligne `NOM=valeur` par variable), puis `docker compose up -d`. Le site reçoit toutes les variables de ce fichier, et relancer `install.sh` les conserve. Ne modifiez pas `docker-compose.yml` : `install.sh` le réécrit.
 
 ## En cas de problème
 
