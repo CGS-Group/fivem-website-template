@@ -90,36 +90,59 @@ const MOTS_EXEMPLE = [
   'devsecret', 'testsecret', 'donotuse', 'insecure', 'password', 'example', 'placeholder',
 ]
 
+/** Critères d'un secret trivial (cf. raisonsSecretTrivial). */
+export type RaisonSecretTrivial = 'court' | 'peu-de-caracteres' | 'motif-repete' | 'suite' | 'blocs' | 'exemple'
+
 /**
- * Vrai si un AUTH_SECRET fourni par l'environnement, assez long pour être
- * accepté (32 caractères au moins, cf. env.ts), est trivial : moins de 4
- * caractères distincts, motif court répété, suite de caractères (abcd…,
- * 1234…), blocs d'un même caractère répété (aaaabbbb…) ou valeur d'exemple
- * (change-me, dev-secret…). Les valeurs aléatoires usuelles (openssl rand
- * -base64 32 ou -hex 32, chiffres aléatoires) ne le sont jamais. Sert
- * seulement à avertir (cf. SEC-6) : le démarrage n'est pas refusé.
+ * Critères qu'un AUTH_SECRET fourni par l'environnement remplit (liste vide :
+ * secret non trivial). Chaque critère porte sur l'ensemble de la valeur, pas
+ * sur une courte sous-chaîne, pour qu'un tirage aléatoire ne le remplisse
+ * jamais (taux mesurés : 0 sur 200 000 tirages par sorte, cf. SEC-6) :
+ * - court : moins de 32 caractères (défense en profondeur : env.ts refuse
+ *   déjà le démarrage) ;
+ * - peu-de-caracteres : moins de 4 caractères distincts ;
+ * - motif-repete : la valeur entière répète un motif de 16 caractères au plus ;
+ * - suite : plus de la moitié des pas prolongent une suite de pas +1 ou -1
+ *   (abcd…, 1234…, 9876…) ;
+ * - blocs : blocs d'un même caractère de 3 en moyenne ou plus (aaaabbbb…) ;
+ * - exemple : contient un mot de valeur d'exemple (change-me, dev-secret…).
  */
-export function secretTrivial(secret: string): boolean {
+export function raisonsSecretTrivial(secret: string): RaisonSecretTrivial[] {
   const n = secret.length
-  // Défense en profondeur : env.ts refuse déjà le démarrage sous 32 caractères.
-  if (n < 32) return true
-  if (new Set(secret).size < 4) return true
+  const raisons: RaisonSecretTrivial[] = []
+  if (n < 32) raisons.push('court')
+  if (new Set(secret).size < 4) raisons.push('peu-de-caracteres')
   for (let p = 1; p <= Math.min(16, Math.floor(n / 2)); p++) {
     let repete = true
     for (let i = p; i < n && repete; i++) repete = secret[i] === secret[i - p]
-    if (repete) return true
+    if (repete) {
+      raisons.push('motif-repete')
+      break
+    }
   }
+  // Un pas de ±1 ne compte que s'il prolonge le pas précédent : une courte
+  // suite tombée par hasard (76543 dans des chiffres aléatoires) ne suffit pas.
   let suites = 0
   let blocs = 1
   for (let i = 1; i < n; i++) {
-    if (Math.abs(secret.charCodeAt(i) - secret.charCodeAt(i - 1)) === 1) suites++
+    const pas = secret.charCodeAt(i) - secret.charCodeAt(i - 1)
+    if (i >= 2 && Math.abs(pas) === 1 && pas === secret.charCodeAt(i - 1) - secret.charCodeAt(i - 2)) suites++
     if (secret[i] !== secret[i - 1]) blocs++
   }
-  if (suites > (n - 1) / 2) return true
-  // Blocs de 3 caractères identiques ou plus en moyenne (aléatoire : à peine plus de 1).
-  if (blocs * 3 <= n) return true
+  if (n > 2 && suites * 2 > n - 2) raisons.push('suite')
+  if (blocs * 3 <= n) raisons.push('blocs')
   const compact = secret.toLowerCase().replace(/[^a-z0-9]/g, '')
-  return MOTS_EXEMPLE.some((mot) => compact.includes(mot))
+  if (MOTS_EXEMPLE.some((mot) => compact.includes(mot))) raisons.push('exemple')
+  return raisons
+}
+
+/**
+ * Vrai si un AUTH_SECRET fourni par l'environnement est trivial (au moins un
+ * critère de raisonsSecretTrivial). Sert seulement à avertir (cf. SEC-6) : le
+ * démarrage n'est pas refusé.
+ */
+export function secretTrivial(secret: string): boolean {
+  return raisonsSecretTrivial(secret).length > 0
 }
 
 /**

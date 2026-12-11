@@ -35,7 +35,7 @@ import type { Contenus } from '../src/content/schemas.ts'
 import zlib from 'node:zlib'
 import { ATTENTES_MAX_IMAGES, FileTraitements, traiterImage } from './medias.ts'
 import { cleAdresseIp, LimiteurDebit } from './rate-limit.ts'
-import { chargerSecrets, secretTrivial } from './secrets.ts'
+import { chargerSecrets, raisonsSecretTrivial, secretTrivial } from './secrets.ts'
 import { avertirSecretNeuf } from './setup.ts'
 import { resserrerDroits } from './migrate.ts'
 import { planifierPurgeSessions, purgerSessionsExpirees } from './auth.ts'
@@ -1627,24 +1627,48 @@ describe('SEC-6 — AUTH_SECRET trivial : avertissement fort, démarrage mainten
     // 2 dans le second), ce qui ne rend pas le secret devinable.
     ['32 chiffres aléatoires', '63760226453688465116465475654312'],
     ['48 chiffres aléatoires', '793003635719710999081365657374408173173990447700'],
+    // Courte suite descendante (76543) par hasard : signalé à tort par la CI.
+    ['32 chiffres aléatoires avec une courte suite', '54654237571465612765433223123764'],
     ['64 chiffres tirés au sort', Array.from(randomBytes(64), (o) => String(o % 10)).join('')],
   ])('secret aléatoire (%s) : aucun avertissement', (_nom, secret) => {
     const { messages } = charger(secret)
     expect(messages.filter((m) => m.includes('AUTH_SECRET'))).toEqual([])
   })
 
-  it('aucun faux positif sur des tirages aléatoires (base64, hex, base64url, chiffres)', () => {
-    const tirages: [string, () => string][] = [
-      ['base64', () => randomBytes(32).toString('base64')],
-      ['hex', () => randomBytes(32).toString('hex')],
-      ['base64url', () => randomBytes(36).toString('base64url')],
-      ['32 chiffres', () => Array.from(randomBytes(32), (o) => String(o % 10)).join('')],
+  // Générateur semé (mulberry32) : un échec est reproductible avec la même graine.
+  const octetsSemes = (graine: number) => {
+    let a = graine >>> 0
+    const suivant = () => {
+      a = (a + 0x6d2b79f5) >>> 0
+      let t = a
+      t = Math.imul(t ^ (t >>> 15), t | 1)
+      t ^= t + Math.imul(t ^ (t >>> 7), t | 61)
+      return ((t ^ (t >>> 14)) >>> 0) & 0xff
+    }
+    return (n: number) => Buffer.from(Array.from({ length: n }, suivant))
+  }
+
+  it('aucun faux positif sur des tirages aléatoires semés (chiffres, hex, base64, base64url)', () => {
+    const octets = octetsSemes(0x5ec6)
+    const chiffres = (n: number) => {
+      let r = ''
+      while (r.length < n) for (const o of octets(n)) if (o < 250 && r.length < n) r += String(o % 10)
+      return r
+    }
+    const sortes: [string, () => string][] = [
+      ['32 chiffres', () => chiffres(32)],
+      ['40 chiffres', () => chiffres(40)],
+      ['hex 64', () => octets(32).toString('hex')],
+      ['base64 de 32 octets', () => octets(32).toString('base64')],
+      ['base64url de 36 octets', () => octets(36).toString('base64url')],
     ]
-    for (const [nom, tirer] of tirages) {
-      for (let i = 0; i < 2000; i++) {
+    for (const [nom, tirer] of sortes) {
+      const fautifs: string[] = []
+      for (let i = 0; i < 20_000; i++) {
         const secret = tirer()
-        expect(secretTrivial(secret), `${nom} : ${secret}`).toBe(false)
+        if (secretTrivial(secret)) fautifs.push(`${secret} (${raisonsSecretTrivial(secret).join(', ')})`)
       }
+      expect(fautifs, nom).toEqual([])
     }
   })
 })
