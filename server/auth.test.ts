@@ -131,11 +131,16 @@ describe('recalcul du rôle à la connexion', () => {
     expect(await db.activityLog.count()).toBe(0)
   })
 
-  it('sans source de rôles configurée, conserve le rôle existant', async () => {
+  it('sans source de rôles configurée, le rôle donné à la main reste, un rôle venu d\'une source retirée tombe', async () => {
     await creerUtilisateur(db, 4, 'EDITOR')
+    await db.user.update({ where: { id: 'u4' }, data: { manualRole: 'EDITOR' } })
     await compte(4)
     await synchroniserRole(db, envTest(), 'u4')
     expect(await role(4)).toBe('EDITOR')
     expect((await db.user.findUniqueOrThrow({ where: { id: 'u4' } })).discordId).toBe(idDiscord(4))
+    await creerUtilisateur(db, 5, 'ADMIN')
+    await compte(5)
+    await synchroniserRole(db, envTest(), 'u5')
+    expect(await role(5)).toBe('USER')
   })
 })

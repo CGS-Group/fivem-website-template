@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { aLeRole, calculerRole, normaliserRole, refusChangementRole, roleApresChangementManuel, roleDesSources, type ConfigRoles } from './roles.ts'
+import { aLeRole, calculerRole, normaliserRole, refusChangementRole, roleApresChangementManuel, roleDesSources, roleVientDuServeur, type ConfigRoles } from './roles.ts'
 import { idDiscord } from './test/outils.ts'
 
 const ADMIN_ROLE = idDiscord(500)
@@ -39,9 +39,21 @@ describe('attribution des rôles', () => {
     expect(calculerRole('OWNER', autre, [], serveur)).toBe('OWNER')
   })
 
-  it('sans source configurée, le rôle enregistré est conservé', () => {
-    expect(calculerRole('EDITOR', moi, [], aucune)).toBe('EDITOR')
+  it('sans source configurée, le rôle effectif est le rôle manuel (AUTH-1 : variable retirée)', () => {
+    expect(calculerRole('ADMIN', moi, [], aucune)).toBe('USER')
+    expect(calculerRole('ADMIN', moi, [], aucune, 'EDITOR')).toBe('EDITOR')
     expect(calculerRole('USER', moi, [ADMIN_ROLE], aucune)).toBe('USER')
+    expect(calculerRole('OWNER', moi, [], aucune)).toBe('OWNER')
+  })
+
+  it('rôle venu des rôles du serveur Discord (session courte)', () => {
+    expect(roleVientDuServeur('ADMIN', moi, [ADMIN_ROLE], serveur)).toBe(true)
+    expect(roleVientDuServeur('ADMIN', moi, [ADMIN_ROLE], serveur, 'ADMIN')).toBe(false)
+    expect(roleVientDuServeur('ADMIN', moi, [ADMIN_ROLE], serveur, 'EDITOR')).toBe(true)
+    expect(roleVientDuServeur('ADMIN', moi, [ADMIN_ROLE], { ...serveur, adminIds: [moi] })).toBe(false)
+    expect(roleVientDuServeur('OWNER', moi, [ADMIN_ROLE], serveur)).toBe(false)
+    expect(roleVientDuServeur('ADMIN', moi, [], liste)).toBe(false)
+    expect(roleVientDuServeur('USER', moi, [], serveur)).toBe(false)
   })
 
   it('une valeur inconnue en base vaut USER', () => {

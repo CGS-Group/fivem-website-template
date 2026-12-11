@@ -37,8 +37,11 @@ describe('rôles donnés à la main', () => {
     const res = await changer('u1', 'EDITOR', 'u3')
     expect(res.status).toBe(200)
     expect(await res.json()).toMatchObject({ role: 'EDITOR', roleManuel: 'EDITOR' })
-    // Rôle manuel EDITOR sur un compte ADMIN par la liste : reste ADMIN.
-    expect(await (await changer('u5', 'EDITOR', 'u4')).json()).toMatchObject({ role: 'ADMIN', roleManuel: 'EDITOR' })
+    // Compte ADMIN par la liste : il ne se rétrograde qu'en le retirant de ADMIN_DISCORD_IDS.
+    const refus = await changer('u5', 'EDITOR', 'u4')
+    expect(refus.status).toBe(409)
+    expect((await refus.json()).code).toBe('admin_from_env')
+    expect((await db.user.findUniqueOrThrow({ where: { id: 'u5' } })).manualRole).toBeNull()
   })
 
   it('seul un OWNER nomme ou retire un ADMIN', async () => {
@@ -69,7 +72,7 @@ describe('rôles donnés à la main', () => {
     expect((await changer('u1', 'ROOT', 'u2')).status).toBe(422)
     expect((await changer('inconnu', 'EDITOR', 'u2')).status).toBe(404)
     const journal = await db.activityLog.findMany({ where: { action: 'ROLE_CHANGED' } })
-    expect(journal.length).toBe(6)
+    expect(journal.length).toBe(5)
     expect(journal.every((l) => l.entityType === 'USER')).toBe(true)
   })
 })

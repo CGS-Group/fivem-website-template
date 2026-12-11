@@ -6,13 +6,15 @@
 //   USER   connecté sans aucun droit
 //
 // Rôle effectif = le plus élevé entre :
-//   - le rôle calculé, à chaque connexion, depuis les sources configurées :
-//     ADMIN_DISCORD_IDS (liste d'ID Discord → ADMIN) et les rôles d'un serveur
-//     Discord (DISCORD_GUILD_ID + DISCORD_ADMIN_ROLE_ID / DISCORD_EDITOR_ROLE_ID,
-//     lus avec le scope guilds.members.read) ;
+//   - le rôle calculé depuis les sources configurées : ADMIN_DISCORD_IDS
+//     (liste d'ID Discord → ADMIN) et les rôles d'un serveur Discord
+//     (DISCORD_GUILD_ID + DISCORD_ADMIN_ROLE_ID / DISCORD_EDITOR_ROLE_ID, lus
+//     avec le scope guilds.members.read à chaque connexion) ;
 //   - le rôle donné à la main dans l'administration (User.manualRole).
-// Le rôle OWNER n'est jamais retiré automatiquement. Sans aucune source
-// configurée, le rôle enregistré est conservé à la connexion.
+// Sans aucune source configurée, le rôle effectif est le rôle manuel. Le rôle
+// OWNER n'est jamais retiré automatiquement. Le rôle est recalculé à chaque
+// connexion et à chaque démarrage du serveur (cf. auth.ts, recalculerRoles) ;
+// quand il baisse, les sessions du compte sont fermées.
 //
 // Changements à la main : ADMIN au moins ; seul un OWNER nomme ou retire un
 // ADMIN ou un OWNER ; le dernier OWNER ne peut pas être retiré.
@@ -40,6 +42,11 @@ function max(a: Role, b: Role): Role {
   return RANG[a] >= RANG[b] ? a : b
 }
 
+/** Vrai si `a` donne moins de droits que `b`. */
+export function rangInferieur(a: Role, b: Role): boolean {
+  return RANG[a] < RANG[b]
+}
+
 export interface ConfigRoles {
   /** ID Discord promus ADMIN. */
   adminIds: readonly string[]
@@ -65,11 +72,27 @@ export function calculerRole(
   config: ConfigRoles,
   manuel: unknown = null,
 ): Role {
-  const role = normaliserRole(actuel)
-  if (role === 'OWNER') return 'OWNER'
-  const calcule = roleDesSources(discordId, rolesDiscord, config)
-  if (calcule === null) return role
-  return max(calcule, normaliserRole(manuel))
+  if (normaliserRole(actuel) === 'OWNER') return 'OWNER'
+  return roleApresChangementManuel(manuel === null ? null : normaliserRole(manuel), roleDesSources(discordId, rolesDiscord, config))
+}
+
+/**
+ * Vrai si le rôle effectif vient des rôles du serveur Discord : le rôle qu'ils
+ * donnent dépasse à la fois le rôle manuel et celui de ADMIN_DISCORD_IDS. Ces
+ * rôles ne sont relus qu'à la connexion : la session de ce compte est courte.
+ */
+export function roleVientDuServeur(
+  effectif: Role,
+  discordId: string | null,
+  rolesDiscord: readonly string[],
+  config: ConfigRoles,
+  manuel: unknown = null,
+): boolean {
+  if (effectif === 'OWNER' || !config.guild) return false
+  const avecServeur = roleDesSources(discordId, rolesDiscord, config)
+  const sansServeur = roleDesSources(discordId, [], config)
+  if (!avecServeur || !sansServeur) return false
+  return rangInferieur(max(sansServeur, normaliserRole(manuel)), avecServeur)
 }
 
 /** Rôle donné par les sources automatiques ; null si aucune n'est configurée. */

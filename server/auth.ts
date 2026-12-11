@@ -8,7 +8,10 @@
 //   réglages saisis dans l'assistant /setup (secret chiffré).
 // - Une instance better-auth par adresse publique du site (l'URL de retour
 //   OAuth en dépend), recréée si les identifiants Discord changent.
-// - Le rôle est recalculé après chaque connexion (cf. roles.ts).
+// - Le rôle est recalculé à chaque connexion et à chaque démarrage (cf.
+//   roles.ts) ; quand il baisse, les sessions du compte sont fermées.
+// - Sessions à durée de vie absolue (jamais prolongées) : 7 jours, 24 h quand
+//   le rôle vient des rôles du serveur Discord (relus seulement à la connexion).
 import { betterAuth } from 'better-auth/minimal'
 import { prismaAdapter } from 'better-auth/adapters/prisma'
 import type { Db } from './db.ts'
@@ -17,7 +20,7 @@ import type { Secrets } from './secrets.ts'
 import { CLES, lireReglageTexte } from './settings.ts'
 import { dechiffrer } from './crypto.ts'
 import { lireRolesEnregistres, rolesDuMembre } from './discord.ts'
-import { calculerRole, normaliserRole, type ConfigRoles } from './roles.ts'
+import { calculerRole, normaliserRole, rangInferieur, roleVientDuServeur, type ConfigRoles, type Role } from './roles.ts'
 import { journaliser } from './audit.ts'
 import { log } from './log.ts'
 import type { UtilisateurSession } from './http.ts'
@@ -51,35 +54,88 @@ export function configRoles(env: Env): ConfigRoles {
   }
 }
 
-/** Recalcule le rôle d'un utilisateur à partir de son compte Discord (après connexion). */
-export async function synchroniserRole(db: Db, env: Env, userId: string): Promise<void> {
-  const [user, compte] = await Promise.all([
-    db.user.findUnique({ where: { id: userId } }),
-    db.account.findFirst({ where: { userId, providerId: 'discord' } }),
-  ])
-  if (!user || !compte) return
-  const discordId = compte.accountId
-  const nouveau = calculerRole(
-    user.role,
-    discordId,
-    lireRolesEnregistres(compte.discordRoles),
-    configRoles(env),
-    user.manualRole,
-  )
-  await db.user.update({
-    where: { id: userId },
-    data: { role: nouveau, discordId, lastLoginAt: new Date() },
-  })
-  if (nouveau !== normaliserRole(user.role)) {
+/** Durée de vie absolue d'une session (jamais prolongée). */
+export const DUREE_SESSION_S = 60 * 60 * 24 * 7
+/** Durée de vie d'une session dont le rôle vient des rôles du serveur Discord. */
+export const DUREE_SESSION_ROLE_DISCORD_S = 60 * 60 * 24
+
+type CompteAvecRole = {
+  id: string
+  name: string
+  role: string
+  manualRole: string | null
+  discordId: string | null
+  accounts: { accountId: string; discordRoles: string | null }[]
+}
+
+const COMPTE_DISCORD = { accounts: { where: { providerId: 'discord' }, select: { accountId: true, discordRoles: true } } } as const
+
+/**
+ * Applique le rôle calculé avec la configuration courante : enregistre le
+ * changement (journalisé), ferme les sessions du compte si le rôle baisse.
+ * Renvoie le rôle et s'il vient des rôles du serveur Discord.
+ */
+async function appliquerRole(
+  db: Db,
+  env: Env,
+  user: CompteAvecRole,
+  cause: 'connexion' | 'demarrage',
+  donnees: { discordId?: string; lastLoginAt?: Date } = {},
+): Promise<{ role: Role; roleDuServeur: boolean }> {
+  const compte = user.accounts[0]
+  const discordId = donnees.discordId ?? user.discordId ?? compte?.accountId ?? null
+  const rolesDiscord = lireRolesEnregistres(compte?.discordRoles)
+  const config = configRoles(env)
+  const avant = normaliserRole(user.role)
+  const nouveau = calculerRole(user.role, discordId ?? '', rolesDiscord, config, user.manualRole)
+  if (nouveau !== user.role || Object.keys(donnees).length > 0) {
+    await db.user.update({ where: { id: user.id }, data: { role: nouveau, ...donnees } })
+  }
+  if (rangInferieur(nouveau, avant)) await db.session.deleteMany({ where: { userId: user.id } })
+  if (nouveau !== avant) {
     await journaliser(db, {
       action: 'ROLE_CHANGED',
       entityType: 'USER',
-      entityId: userId,
+      entityId: user.id,
       entityName: user.name,
       actorLabel: 'system',
-      details: { de: user.role, vers: nouveau, cause: 'connexion' },
+      details: { de: user.role, vers: nouveau, cause },
     })
   }
+  return { role: nouveau, roleDuServeur: roleVientDuServeur(nouveau, discordId, rolesDiscord, config, user.manualRole) }
+}
+
+/**
+ * Recalcule le rôle d'un utilisateur à partir de son compte Discord, à la
+ * connexion (avant la création de la session : si le rôle baisse, les autres
+ * sessions du compte sont fermées). null sans compte Discord.
+ */
+export async function synchroniserRole(db: Db, env: Env, userId: string): Promise<{ role: Role; roleDuServeur: boolean } | null> {
+  const user = await db.user.findUnique({ where: { id: userId }, include: COMPTE_DISCORD })
+  const compte = user?.accounts[0]
+  if (!user || !compte) return null
+  return appliquerRole(db, env, user, 'connexion', { discordId: compte.accountId, lastLoginAt: new Date() })
+}
+
+/**
+ * Au démarrage : recalcule le rôle de tous les comptes avec la configuration
+ * courante (ID retiré de ADMIN_DISCORD_IDS, variable supprimée…), ferme les
+ * sessions des comptes dont le rôle baisse, et ramène à 24 h les sessions des
+ * comptes dont le rôle vient des rôles du serveur Discord.
+ * Renvoie le nombre de rôles modifiés.
+ */
+export async function recalculerRoles(db: Db, env: Env, maintenant = Date.now()): Promise<number> {
+  const comptes = await db.user.findMany({ where: { role: { not: 'OWNER' } }, include: COMPTE_DISCORD })
+  const limiteCourte = new Date(maintenant + DUREE_SESSION_ROLE_DISCORD_S * 1000)
+  let modifies = 0
+  for (const user of comptes) {
+    const { role, roleDuServeur } = await appliquerRole(db, env, user, 'demarrage')
+    if (role !== user.role) modifies++
+    if (roleDuServeur) {
+      await db.session.updateMany({ where: { userId: user.id, expiresAt: { gt: limiteCourte } }, data: { expiresAt: limiteCourte } })
+    }
+  }
+  return modifies
 }
 
 function creerInstance(db: Db, env: Env, secrets: Secrets, siteUrl: string, discord: IdentifiantsDiscord | null) {
@@ -128,8 +184,10 @@ function creerInstance(db: Db, env: Env, secrets: Secrets, siteUrl: string, disc
       },
     },
     session: {
-      expiresIn: 60 * 60 * 24 * 7,
-      updateAge: 60 * 60 * 24,
+      expiresIn: DUREE_SESSION_S,
+      // Durée de vie absolue : une session qui sert n'est jamais prolongée
+      // (le rôle est relu à la connexion suivante, cf. AUTH-1).
+      disableSessionRefresh: true,
     },
     rateLimit: { enabled: true, window: 60, max: 60 },
     onAPIError: { errorURL: '/admin/connexion' },
@@ -148,12 +206,20 @@ function creerInstance(db: Db, env: Env, secrets: Secrets, siteUrl: string, disc
     databaseHooks: {
       session: {
         create: {
-          after: async (session) => {
+          // Rôle recalculé juste avant la création de la session : s'il baisse,
+          // les sessions existantes du compte sont fermées ; s'il vient des
+          // rôles du serveur Discord, la session dure 24 h au plus.
+          before: async (session) => {
             try {
-              await synchroniserRole(db, env, session.userId)
+              const r = await synchroniserRole(db, env, session.userId)
+              if (r?.roleDuServeur) {
+                const limite = new Date(Date.now() + DUREE_SESSION_ROLE_DISCORD_S * 1000)
+                if (new Date(session.expiresAt) > limite) return { data: { ...session, expiresAt: limite } }
+              }
             } catch (err) {
-              log.error('Attribution du rôle impossible après connexion', err)
+              log.error('Attribution du rôle impossible à la connexion', err)
             }
+            return { data: session }
           },
         },
       },

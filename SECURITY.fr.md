@@ -95,7 +95,21 @@ puis reconstruction de sa propre image).
 - Donnez le rôle ADMIN avec parcimonie : un ADMIN gère les réglages et les
   rôles EDITOR. Seul un propriétaire (OWNER) nomme ou retire un ADMIN, et le
   dernier propriétaire ne peut pas être retiré.
-- Retirer les droits d'un compte ferme immédiatement ses sessions.
+- Les rôles sont recalculés à chaque connexion et à chaque démarrage du
+  serveur, avec la configuration du moment (`ADMIN_DISCORD_IDS`, rôles du
+  serveur Discord). Sans aucune source automatique, le rôle d'un compte est
+  celui donné dans **Administration › Utilisateurs**. Dès que le rôle d'un
+  compte baisse (dans l'administration, à la connexion ou au démarrage), ses
+  sessions sont fermées.
+- Les sessions ont une durée de vie absolue et ne sont jamais prolongées :
+  7 jours, ou 24 h quand le rôle vient des rôles du serveur Discord (lus
+  seulement à la connexion). Un rôle retiré sur Discord cesse donc de
+  compter dans les 24 h.
+- Pour retirer un rôle tout de suite, le propriétaire rétrograde le compte
+  dans **Administration › Utilisateurs** : les rôles du serveur Discord
+  mémorisés à sa dernière connexion sont oubliés (relus à la prochaine) et
+  ses sessions sont fermées. Un compte listé dans `ADMIN_DISCORD_IDS` ne se
+  rétrograde pas là : retirez-le de la variable et redémarrez le serveur.
 
 ## Mesures en place
 

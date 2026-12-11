@@ -1,11 +1,12 @@
 // Régressions de sécurité : chaque cas (S1, S2…) est couvert par un test.
+import { createHmac } from 'node:crypto'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { Db } from './db.ts'
 import { creerApp } from './app.ts'
-import { creerGestionnaireAuth } from './auth.ts'
+import { creerGestionnaireAuth, recalculerRoles } from './auth.ts'
 import {
   appTest,
   authSimulee,
@@ -667,5 +668,141 @@ describe('AUTH-3 — adresse du site : propriétaire seul, et seulement l’adre
     const vue = async (u: string) => (await (await app.request('/api/admin/adresse', { headers: entetes(u) })).json()).modifiable
     expect(await vue('u3')).toBe(false)
     expect(await vue('u4')).toBe(true)
+  })
+})
+
+describe('AUTH-1 — un rôle retiré ne reste pas actif', () => {
+  const discord = { DISCORD_CLIENT_ID: idDiscord(7), DISCORD_CLIENT_SECRET: 'c'.repeat(32) }
+  const ROLE_ADMIN = idDiscord(51)
+  const serveur = { ...discord, DISCORD_GUILD_ID: idDiscord(50), DISCORD_ADMIN_ROLE_ID: ROLE_ADMIN }
+  const JOUR = 24 * 3600 * 1000
+
+  const appReelle = (env: ReturnType<typeof envTest>) =>
+    creerApp({ db, env, secrets: SECRETS_TEST, auth: creerGestionnaireAuth(db, env, SECRETS_TEST), sources: sourcesTest(), dossierStatique: null, dev: false })
+
+  /** Connexion réelle (comme au retour de Discord) : session better-auth et cookie signé. */
+  async function connexion(env: ReturnType<typeof envTest>, userId: string): Promise<string> {
+    const ctx = await (await creerGestionnaireAuth(db, env, SECRETS_TEST).instance('http://localhost')).$context
+    const s = await ctx.internalAdapter.createSession(userId)
+    const signature = createHmac('sha256', SECRETS_TEST.authSecret).update(s.token).digest('base64')
+    return `better-auth.session_token=${encodeURIComponent(`${s.token}.${signature}`)}`
+  }
+
+  async function compte(n: number, role: string, rolesDiscord: string[] | null = null, manuel: string | null = null) {
+    await creerUtilisateur(db, n, role)
+    if (manuel) await db.user.update({ where: { id: `u${n}` }, data: { manualRole: manuel } })
+    await db.account.create({
+      data: { id: `a${n}`, userId: `u${n}`, providerId: 'discord', accountId: idDiscord(n), discordRoles: rolesDiscord ? JSON.stringify(rolesDiscord) : null },
+    })
+  }
+
+  const finSession = async (userId: string) => (await db.session.findFirstOrThrow({ where: { userId }, orderBy: { createdAt: 'desc' } })).expiresAt.getTime()
+
+  it('a) ID retiré de ADMIN_DISCORD_IDS puis redémarrage : rôle recalculé, sessions fermées', async () => {
+    await compte(5, 'USER')
+    const cookie = await connexion(envTest({ ...discord, ADMIN_DISCORD_IDS: idDiscord(5) }), 'u5')
+    expect((await db.user.findUniqueOrThrow({ where: { id: 'u5' } })).role).toBe('ADMIN')
+    const apres = envTest({ ...discord, ADMIN_DISCORD_IDS: idDiscord(6) })
+    await recalculerRoles(db, apres)
+    expect((await db.user.findUniqueOrThrow({ where: { id: 'u5' } })).role).toBe('USER')
+    expect(await db.session.count({ where: { userId: 'u5' } })).toBe(0)
+    expect((await appReelle(apres).request('/api/admin/utilisateurs', { headers: { cookie } })).status).toBe(401)
+    expect((await db.activityLog.findFirstOrThrow({ where: { entityId: 'u5', action: 'ROLE_CHANGED' }, orderBy: { createdAt: 'desc' } })).details).toMatchObject({ cause: 'demarrage' })
+  })
+
+  it('a) variable ADMIN_DISCORD_IDS retirée entièrement : le rôle manuel reste, le reste tombe', async () => {
+    await compte(5, 'USER')
+    await compte(6, 'USER', null, 'EDITOR')
+    await compte(1, 'OWNER')
+    const avant = envTest({ ...discord, ADMIN_DISCORD_IDS: `${idDiscord(5)},${idDiscord(6)}` })
+    await connexion(avant, 'u5')
+    await connexion(avant, 'u6')
+    expect((await db.user.findUniqueOrThrow({ where: { id: 'u6' } })).role).toBe('ADMIN')
+    await recalculerRoles(db, envTest(discord))
+    const roles = Object.fromEntries((await db.user.findMany()).map((u) => [u.id, u.role]))
+    expect(roles).toEqual({ u1: 'OWNER', u5: 'USER', u6: 'EDITOR' })
+    expect(await db.session.count({ where: { userId: { in: ['u5', 'u6'] } } })).toBe(0)
+  })
+
+  it('a) rôle inchangé au redémarrage : sessions gardées', async () => {
+    await compte(5, 'USER')
+    const env = envTest({ ...discord, ADMIN_DISCORD_IDS: idDiscord(5) })
+    await connexion(env, 'u5')
+    await recalculerRoles(db, env)
+    expect(await db.session.count({ where: { userId: 'u5' } })).toBe(1)
+  })
+
+  it('b) durée de vie absolue : une session utilisée n’est jamais prolongée', async () => {
+    await creerUtilisateur(db, 5, 'ADMIN')
+    const cookie = await connexion(envTest(discord), 'u5')
+    const fin = new Date(Date.now() + JOUR)
+    await db.session.updateMany({ where: { userId: 'u5' }, data: { expiresAt: fin } })
+    expect((await appReelle(envTest(discord)).request('/api/admin/me', { headers: { cookie } })).status).toBe(200)
+    expect(await finSession('u5')).toBe(fin.getTime())
+  })
+
+  it('b) 7 jours pour tous, 24 h quand le rôle effectif vient des rôles du serveur Discord', async () => {
+    await compte(5, 'USER', [ROLE_ADMIN])
+    await compte(6, 'USER', [ROLE_ADMIN], 'ADMIN')
+    await compte(7, 'USER')
+    const env = envTest({ ...serveur, ADMIN_DISCORD_IDS: idDiscord(7) })
+    for (const u of ['u5', 'u6', 'u7']) await connexion(env, u)
+    const maintenant = Date.now()
+    expect(await finSession('u5')).toBeLessThanOrEqual(maintenant + JOUR)
+    expect(await finSession('u6')).toBeGreaterThan(maintenant + 6 * JOUR)
+    expect(await finSession('u7')).toBeGreaterThan(maintenant + 6 * JOUR)
+  })
+
+  it('b) au redémarrage, les sessions d’un rôle venu du serveur Discord sont ramenées à 24 h', async () => {
+    await compte(5, 'ADMIN', [ROLE_ADMIN])
+    await db.session.create({ data: { id: 's5', token: 't5', userId: 'u5', expiresAt: new Date(Date.now() + 7 * JOUR) } })
+    await recalculerRoles(db, envTest(serveur))
+    expect(await finSession('u5')).toBeLessThanOrEqual(Date.now() + JOUR)
+  })
+
+  it('c) connexion où le rôle baisse (rôle Discord perdu) : les autres sessions du compte sont fermées', async () => {
+    await compte(5, 'USER', [ROLE_ADMIN])
+    const env = envTest(serveur)
+    const ancien = await connexion(env, 'u5')
+    expect((await db.user.findUniqueOrThrow({ where: { id: 'u5' } })).role).toBe('ADMIN')
+    await db.account.update({ where: { id: 'a5' }, data: { discordRoles: '[]' } })
+    await connexion(env, 'u5')
+    expect((await db.user.findUniqueOrThrow({ where: { id: 'u5' } })).role).toBe('USER')
+    expect(await db.session.count({ where: { userId: 'u5' } })).toBe(1)
+    expect((await appReelle(env).request('/api/admin/me', { headers: { cookie: ancien } })).status).toBe(401)
+  })
+
+  it('d) le propriétaire rétrograde un ADMIN venu des rôles Discord : effet immédiat, sessions fermées', async () => {
+    const env = envTest(serveur)
+    await creerUtilisateur(db, 1, 'OWNER')
+    await compte(2, 'ADMIN', [ROLE_ADMIN])
+    await db.session.create({ data: { id: 's2', token: 't2', userId: 'u2', expiresAt: new Date(Date.now() + JOUR) } })
+    const res = await appTest(db, env).request('/api/admin/utilisateurs/u2/role', { method: 'PATCH', headers: entetes('u1'), body: JSON.stringify({ role: null }) })
+    expect(res.status).toBe(200)
+    expect((await res.json()).role).toBe('USER')
+    expect((await db.account.findUniqueOrThrow({ where: { id: 'a2' } })).discordRoles).toBeNull()
+    expect(await db.session.count({ where: { userId: 'u2' } })).toBe(0)
+  })
+
+  it('d) rétrogradation vers EDITOR : les sessions sont fermées aussi', async () => {
+    const env = envTest(serveur)
+    await creerUtilisateur(db, 1, 'OWNER')
+    await compte(2, 'ADMIN', [ROLE_ADMIN])
+    await db.session.create({ data: { id: 's2', token: 't2', userId: 'u2', expiresAt: new Date(Date.now() + JOUR) } })
+    const res = await appTest(db, env).request('/api/admin/utilisateurs/u2/role', { method: 'PATCH', headers: entetes('u1'), body: JSON.stringify({ role: 'EDITOR' }) })
+    expect((await res.json()).role).toBe('EDITOR')
+    expect(await db.session.count({ where: { userId: 'u2' } })).toBe(0)
+  })
+
+  it('d) compte listé dans ADMIN_DISCORD_IDS : rétrogradation refusée avec un message clair', async () => {
+    const env = envTest({ ADMIN_DISCORD_IDS: idDiscord(2) })
+    await creerUtilisateur(db, 1, 'OWNER')
+    await compte(2, 'ADMIN')
+    const res = await appTest(db, env).request('/api/admin/utilisateurs/u2/role', { method: 'PATCH', headers: entetes('u1'), body: JSON.stringify({ role: null }) })
+    expect(res.status).toBe(409)
+    const corps = await res.json()
+    expect(corps.code).toBe('admin_from_env')
+    expect(corps.error).toContain('ADMIN_DISCORD_IDS')
+    expect((await db.user.findUniqueOrThrow({ where: { id: 'u2' } })).role).toBe('ADMIN')
   })
 })

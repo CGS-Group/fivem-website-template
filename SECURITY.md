@@ -53,7 +53,9 @@ This is a self-hosted template: each operator applies updates (`docker compose p
 ### Accounts and roles
 
 - Grant the ADMIN role sparingly: an ADMIN manages the settings and EDITOR roles. Only an OWNER can grant or remove ADMIN, and the last OWNER cannot be removed.
-- Removing an account's rights closes its sessions immediately.
+- Roles are recomputed at each login and at each server start, with the current configuration (`ADMIN_DISCORD_IDS`, Discord server roles). Without any automatic source, an account's role is the one given in **Admin › Users**. Whenever an account's role goes down (in the admin panel, at login or at startup), its sessions are closed immediately.
+- Sessions have an absolute lifetime and are never extended: 7 days, or 24 hours when the role comes from the Discord server roles (read only at login). A role removed on Discord therefore stops working within 24 hours.
+- To take a role away at once, the OWNER demotes the account in **Admin › Users**: the Discord server roles saved at its last login are forgotten (read again at the next login) and its sessions are closed. An account listed in `ADMIN_DISCORD_IDS` cannot be demoted there: remove it from the variable and restart the server.
 
 ## Measures in place
 

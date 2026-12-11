@@ -9,7 +9,7 @@ import { EnvError, loadEnv } from './env.ts'
 import { chargerSecrets } from './secrets.ts'
 import { ouvrirBase } from './db.ts'
 import { appliquerMigrations, cheminBase, sauvegarderBase } from './migrate.ts'
-import { creerGestionnaireAuth } from './auth.ts'
+import { creerGestionnaireAuth, recalculerRoles } from './auth.ts'
 import { creerApp } from './app.ts'
 import { installationTerminee, modeSetup } from './setup.ts'
 import { CLES, lireReglageTexte } from './settings.ts'
@@ -53,6 +53,10 @@ export async function demarrer(opts: OptionsDemarrage): Promise<Server> {
   appliquerMigrations(opts.racine, databaseUrl)
 
   const db = await ouvrirBase(databaseUrl)
+  // Rôles recalculés avec la configuration courante (ID retiré de
+  // ADMIN_DISCORD_IDS…) : un rôle qui baisse ferme les sessions du compte.
+  const rolesModifies = await recalculerRoles(db, env)
+  if (rolesModifies > 0) log.info(`Rôles recalculés au démarrage : ${rolesModifies} compte(s) modifié(s)`)
   const auth = creerGestionnaireAuth(db, env, secrets)
 
   const serveur = createServer()
