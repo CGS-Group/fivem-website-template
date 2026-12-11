@@ -4,6 +4,8 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ## [Unreleased]
 
+## [1.1.2] - 2026-12-11
+
 ### Security
 
 - `AUTH_SECRET`: the warning about a trivial value no longer fires for long random secrets made of digits only. It now flags a value (32 characters or more: a shorter one is refused at startup, as before) with fewer than 4 distinct characters, a short repeated pattern, a sequence (`abcd…`, `1234…`), blocks of a repeated character (`aaaabbbb…`) or an example value (`change-me`, `dev-secret`, `do-not-use`…).
@@ -97,6 +99,7 @@ First public release.
 - `docker-compose.yml`, `docker-compose.caddy.yml` (automatic HTTPS), `install.sh` for Debian/Ubuntu VPS, guides for Dokploy, Coolify, Pterodactyl (egg), Railway and existing reverse proxies.
 - Documentation in English and French, CI (typecheck, tests, build, secret scan, audit, Docker smoke test) and Dependabot.
 
+[1.1.2]: https://github.com/CGS-Group/fivem-website-template/releases/tag/v1.1.2
 [1.1.1]: https://github.com/CGS-Group/fivem-website-template/releases/tag/v1.1.1
 [1.1.0]: https://github.com/CGS-Group/fivem-website-template/releases/tag/v1.1.0
 [1.0.2]: https://github.com/CGS-Group/fivem-website-template/releases/tag/v1.0.2
