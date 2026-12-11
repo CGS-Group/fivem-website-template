@@ -36,6 +36,7 @@ import { cleAdresseIp, LimiteurDebit } from './rate-limit.ts'
 import { chargerSecrets } from './secrets.ts'
 import { avertirSecretNeuf } from './setup.ts'
 import { resserrerDroits } from './migrate.ts'
+import { planifierPurgeSessions, purgerSessionsExpirees } from './auth.ts'
 
 let db: Db
 let fermer: () => Promise<void>
@@ -1358,5 +1359,79 @@ describe.skipIf(process.platform === 'win32')('SEC-3 — droits du dossier de do
     const avertissements: string[] = []
     expect(() => resserrerDroits(dataDir, base, (m) => avertissements.push(m))).not.toThrow()
     expect(avertissements.length).toBeGreaterThanOrEqual(1)
+  })
+})
+
+describe('SEC-5 — suppression de compte et purge des sessions', () => {
+  const supprimer = (app: ReturnType<typeof appTest>, id: string, par: string) =>
+    app.request(`/api/admin/utilisateurs/${id}`, { method: 'DELETE', headers: entetes(par) })
+
+  it('le propriétaire supprime un compte : sessions et comptes liés partent, journal sans donnée personnelle', async () => {
+    await creerUtilisateur(db, 1, 'OWNER')
+    await creerUtilisateur(db, 2, 'EDITOR')
+    await db.session.create({
+      data: { id: 's2', token: 't2', userId: 'u2', expiresAt: new Date(Date.now() + 86_400_000), ipAddress: '203.0.113.7', userAgent: 'UA' },
+    })
+    await db.account.create({ data: { id: 'a2', accountId: idDiscord(2), providerId: 'discord', userId: 'u2', accessToken: 'x' } })
+    await db.activityLog.create({ data: { action: 'ROLE_CHANGED', entityType: 'USER', entityId: 'u2', entityName: 'Membre 2', userId: 'u1' } })
+    await db.activityLog.create({ data: { action: 'UPDATED', entityType: 'CONTENT', entityId: 'hero', userId: 'u2' } })
+    const app = appTest(db)
+    const res = await supprimer(app, 'u2', 'u1')
+    expect(res.status).toBe(200)
+    expect(await db.user.count({ where: { id: 'u2' } })).toBe(0)
+    expect(await db.session.count({ where: { userId: 'u2' } })).toBe(0)
+    expect(await db.account.count({ where: { userId: 'u2' } })).toBe(0)
+    const journal = await db.activityLog.findMany({ where: { entityId: 'u2' }, orderBy: { createdAt: 'asc' } })
+    const suppression = journal.find((l) => l.action === 'DELETED')
+    expect(suppression).toMatchObject({ entityType: 'USER', userId: 'u1', entityName: null })
+    expect(JSON.stringify(journal)).not.toContain('Membre 2')
+    expect(JSON.stringify(journal)).not.toContain(idDiscord(2))
+    expect((await db.activityLog.findFirst({ where: { entityId: 'hero' } }))?.userId).toBeNull()
+  })
+
+  it('réservé au propriétaire : un ADMIN reçoit 403, rien n’est supprimé', async () => {
+    await creerUtilisateur(db, 1, 'ADMIN')
+    await creerUtilisateur(db, 2)
+    const res = await supprimer(appTest(db), 'u2', 'u1')
+    expect(res.status).toBe(403)
+    expect(await db.user.count({ where: { id: 'u2' } })).toBe(1)
+  })
+
+  it('ni soi-même, ni un compte propriétaire ; compte inconnu : 404', async () => {
+    await creerUtilisateur(db, 1, 'OWNER')
+    await creerUtilisateur(db, 2, 'OWNER')
+    const app = appTest(db)
+    expect((await supprimer(app, 'u1', 'u1')).status).toBe(409)
+    expect((await supprimer(app, 'u2', 'u1')).status).toBe(409)
+    expect(await db.user.count()).toBe(2)
+    expect((await supprimer(app, 'u9', 'u1')).status).toBe(404)
+  })
+
+  it('purge des sessions expirées : les valides restent', async () => {
+    await creerUtilisateur(db, 1)
+    await db.session.create({ data: { id: 'vieille', token: 'tv', userId: 'u1', expiresAt: new Date(Date.now() - 1000), ipAddress: '203.0.113.7' } })
+    await db.session.create({ data: { id: 'neuve', token: 'tn', userId: 'u1', expiresAt: new Date(Date.now() + 86_400_000) } })
+    expect(await purgerSessionsExpirees(db)).toBe(1)
+    expect((await db.session.findMany()).map((s) => s.id)).toEqual(['neuve'])
+  })
+
+  it('purge planifiée : au démarrage puis chaque jour, minuterie qui ne retient pas le processus', async () => {
+    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval', 'Date'] })
+    try {
+      await creerUtilisateur(db, 1)
+      await db.session.create({ data: { id: 'vieille', token: 'tv', userId: 'u1', expiresAt: new Date(Date.now() - 1000) } })
+      const minuterie = planifierPurgeSessions(db)
+      try {
+        expect(minuterie.hasRef()).toBe(false)
+        await vi.waitFor(async () => expect(await db.session.count()).toBe(0))
+        await db.session.create({ data: { id: 'bientot', token: 'tb', userId: 'u1', expiresAt: new Date(Date.now() + 3_600_000) } })
+        await vi.advanceTimersByTimeAsync(24 * 3_600_000)
+        await vi.waitFor(async () => expect(await db.session.count()).toBe(0))
+      } finally {
+        clearInterval(minuterie)
+      }
+    } finally {
+      vi.useRealTimers()
+    }
   })
 })

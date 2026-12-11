@@ -1,8 +1,9 @@
 // Comptes et rôles. Rôle effectif = le plus haut entre le rôle calculé
 // (ADMIN_DISCORD_IDS, rôles du serveur Discord) et le rôle donné ici.
+// Suppression d'un compte : propriétaire seul, ni soi-même ni un propriétaire.
 import { useState } from 'react'
-import { UsersRound } from 'lucide-react'
-import { Alert, Badge, Card, Cell, EmptyState, Select, Table, useToast } from '../../ui'
+import { Trash2, UsersRound } from 'lucide-react'
+import { Alert, Badge, Button, Card, Cell, Dialog, EmptyState, Select, Table, useToast } from '../../ui'
 import { Avatar, LIBELLES_ROLES } from '../AdminShell'
 import { EnTetePage, dateCourte } from '../Layout'
 import { requete, useDonnees } from '../api'
@@ -24,9 +25,11 @@ const SENSIBLES: (Role | null)[] = ['ADMIN', 'OWNER']
 
 export default function Utilisateurs({ user }: { user: UtilisateurVue }) {
   const toast = useToast()
-  const { data, erreur, chargement } = useDonnees<{ sourcesConfigurees: boolean; utilisateurs: Compte[] }>('/api/admin/utilisateurs')
+  const { data, erreur, chargement, recharger } = useDonnees<{ sourcesConfigurees: boolean; utilisateurs: Compte[] }>('/api/admin/utilisateurs')
   const [modifs, setModifs] = useState<Record<string, Compte>>({})
   const [envoi, setEnvoi] = useState<string | null>(null)
+  const [aSupprimer, setASupprimer] = useState<Compte | null>(null)
+  const [suppression, setSuppression] = useState(false)
   const owner = user.role === 'OWNER'
 
   const changer = async (c: Compte, valeur: string) => {
@@ -38,6 +41,17 @@ export default function Utilisateurs({ user }: { user: UtilisateurVue }) {
     toast(`${c.nom} : ${LIBELLES_ROLES[r.data.role]}.`, 'succes')
     // Rôle venu du serveur Discord : effet immédiat, mais pas durable.
     if (r.data.avertissement) toast(r.data.avertissement, 'info')
+  }
+
+  const supprimer = async () => {
+    if (!aSupprimer) return
+    setSuppression(true)
+    const r = await requete('DELETE', `/api/admin/utilisateurs/${aSupprimer.id}`)
+    setSuppression(false)
+    setASupprimer(null)
+    if (!r.ok) return toast(r.erreur ?? 'Suppression impossible', 'erreur')
+    toast(`Compte de ${aSupprimer.nom} supprimé.`, 'succes')
+    await recharger()
   }
 
   return (
@@ -62,7 +76,15 @@ export default function Utilisateurs({ user }: { user: UtilisateurVue }) {
         ) : !data?.utilisateurs.length ? (
           <EmptyState icone={<UsersRound className="h-5 w-5" />} titre="Aucun compte" />
         ) : (
-          <Table label="Comptes" entetes={['Compte', 'Rôle', 'Venant de Discord', 'Rôle donné ici', 'Dernière connexion']}>
+          <Table label="Comptes" entetes={[
+              'Compte',
+              'Rôle',
+              'Venant de Discord',
+              'Rôle donné ici',
+              'Dernière connexion',
+              ...(owner ? [<span className="sr-only">Actions</span>] : []),
+            ]}
+          >
             {data.utilisateurs.map((brut) => {
               const c = modifs[brut.id] ?? brut
               const verrouille = !owner && (SENSIBLES.includes(c.role) || SENSIBLES.includes(c.roleManuel))
@@ -98,12 +120,47 @@ export default function Utilisateurs({ user }: { user: UtilisateurVue }) {
                     </Select>
                   </Cell>
                   <Cell className="whitespace-nowrap text-white/50">{dateCourte(c.derniereConnexion)}</Cell>
+                  {owner ? (
+                    <Cell className="w-0 text-right">
+                      {c.id !== user.id && c.role !== 'OWNER' ? (
+                        <Button
+                          taille="icone"
+                          variante="fantome"
+                          aria-label={`Supprimer le compte de ${c.nom}`}
+                          title="Supprimer le compte"
+                          onClick={() => setASupprimer(c)}
+                          icone={<Trash2 className="h-4 w-4" aria-hidden />}
+                          className="hover:text-red-300"
+                        />
+                      ) : null}
+                    </Cell>
+                  ) : null}
                 </tr>
               )
             })}
           </Table>
         )}
       </Card>
+
+      <Dialog
+        open={aSupprimer !== null}
+        onClose={() => setASupprimer(null)}
+        titre="Supprimer ce compte ?"
+        description="Le compte, ses sessions et sa liaison Discord sont effacés définitivement. Les contenus qu'il a modifiés restent, sans auteur. S'il se reconnecte, un nouveau compte est créé, sans rôle donné ici."
+        taille="sm"
+        pied={
+          <>
+            <Button variante="secondaire" onClick={() => setASupprimer(null)}>
+              Annuler
+            </Button>
+            <Button variante="danger" chargement={suppression} onClick={() => void supprimer()}>
+              Supprimer
+            </Button>
+          </>
+        }
+      >
+        {aSupprimer?.nom}
+      </Dialog>
     </>
   )
 }
