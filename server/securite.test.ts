@@ -18,6 +18,7 @@ import {
   entetes,
   envTest,
   idDiscord,
+  ORIGINE,
   SECRETS_TEST,
   sourcesTest,
 } from './test/outils.ts'
@@ -30,7 +31,7 @@ import { log } from './log.ts'
 import { donneesStructurees } from './jsonld.ts'
 import type { Contenus } from '../src/content/schemas.ts'
 import zlib from 'node:zlib'
-import { traiterImage } from './medias.ts'
+import { ATTENTES_MAX_IMAGES, FileTraitements, traiterImage } from './medias.ts'
 import { cleAdresseIp, LimiteurDebit } from './rate-limit.ts'
 
 let db: Db
@@ -1128,4 +1129,116 @@ describe('FIC-2 — limites de débit : préfixe /64 en IPv6, table bornée', ()
     expect(fenetres.has('recherche:0')).toBe(false)
     expect(fenetres.has('recherche:199999')).toBe(true)
   })
+})
+
+describe('FIC-3 — médias : coût de décodage borné', () => {
+  /** PNG gris 1 bit, très léger quelle que soit sa taille en pixels. */
+  function pngGris1Bit(largeur: number, hauteur: number): Uint8Array<ArrayBuffer> {
+    const crc32 = (buf: Buffer) => {
+      let crc = 0xffffffff
+      for (const o of buf) {
+        let c = (crc ^ o) & 0xff
+        for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1
+        crc = (crc >>> 8) ^ c
+      }
+      return (crc ^ 0xffffffff) >>> 0
+    }
+    const bloc = (type: string, data: Buffer) => {
+      const l = Buffer.alloc(4)
+      l.writeUInt32BE(data.length)
+      const td = Buffer.concat([Buffer.from(type), data])
+      const c = Buffer.alloc(4)
+      c.writeUInt32BE(crc32(td))
+      return Buffer.concat([l, td, c])
+    }
+    const ihdr = Buffer.alloc(13)
+    ihdr.writeUInt32BE(largeur, 0)
+    ihdr.writeUInt32BE(hauteur, 4)
+    ihdr[8] = 1
+    const ligne = Buffer.alloc(1 + Math.ceil(largeur / 8))
+    const brut = Buffer.concat(Array.from({ length: hauteur }, () => ligne))
+    return new Uint8Array(
+      Buffer.concat([
+        Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]),
+        bloc('IHDR', ihdr),
+        bloc('IDAT', zlib.deflateSync(brut, { level: 9 })),
+        bloc('IEND', Buffer.alloc(0)),
+      ]),
+    )
+  }
+
+  it('une image de 30 Mpx (au-delà de 25 Mpx) est refusée avant décodage, rien d’écrit', async () => {
+    const dossier = fs.mkdtempSync(path.join(os.tmpdir(), 'fwt-fic3-'))
+    try {
+      await expect(traiterImage(pngGris1Bit(6000, 5000), dossier, 8 * 1024 * 1024)).rejects.toMatchObject({ code: 'invalid_image' })
+      expect(fs.readdirSync(dossier)).toEqual([])
+    } finally {
+      fs.rmSync(dossier, { recursive: true, force: true })
+    }
+  })
+
+  it('sharp : un seul fil de calcul, sans cache', async () => {
+    const sharp = (await import('sharp')).default
+    expect(sharp.concurrency()).toBe(1)
+    expect(sharp.cache().files.max).toBe(0)
+    expect(sharp.cache().items.max).toBe(0)
+  })
+
+  it('un seul traitement à la fois ; au-delà des attentes permises, refus propre (busy)', async () => {
+    const dossier = fs.mkdtempSync(path.join(os.tmpdir(), 'fwt-fic3-file-'))
+    try {
+      const png = pngGris1Bit(1200, 800)
+      const envois = Array.from({ length: ATTENTES_MAX_IMAGES + 2 }, () => traiterImage(png, dossier, 8 * 1024 * 1024))
+      const resultats = await Promise.allSettled(envois)
+      const refus = resultats.filter((r) => r.status === 'rejected')
+      expect(refus).toHaveLength(1)
+      expect((refus[0] as PromiseRejectedResult).reason).toMatchObject({ code: 'busy' })
+      expect(resultats.filter((r) => r.status === 'fulfilled')).toHaveLength(ATTENTES_MAX_IMAGES + 1)
+    } finally {
+      fs.rmSync(dossier, { recursive: true, force: true })
+    }
+  }, 60_000)
+
+  it('file de traitement : jamais deux tâches en même temps, ordre d’arrivée', async () => {
+    const file = new FileTraitements(10)
+    let actifs = 0
+    let pic = 0
+    const ordre: number[] = []
+    await Promise.all(
+      Array.from({ length: 5 }, (_, i) =>
+        file.executer(async () => {
+          actifs++
+          pic = Math.max(pic, actifs)
+          await new Promise((r) => setTimeout(r, 5))
+          ordre.push(i)
+          actifs--
+        }),
+      ),
+    )
+    expect(pic).toBe(1)
+    expect(ordre).toEqual([0, 1, 2, 3, 4])
+    // Une tâche en échec libère la file.
+    await expect(
+      file.executer(async () => {
+        throw new Error('x')
+      }),
+    ).rejects.toThrow('x')
+    await expect(file.executer(async () => 42)).resolves.toBe(42)
+  })
+
+  it('route d’envoi : file pleine → 503 avec Retry-After', async () => {
+    await creerUtilisateur(db, 1, 'EDITOR')
+    const app = appTest(db)
+    const png = pngGris1Bit(1200, 800)
+    const envoi = () => {
+      const corps = new FormData()
+      corps.append('fichier', new File([png], 'a.png', { type: 'image/png' }))
+      return app.request('/api/admin/medias', { method: 'POST', headers: { origin: ORIGINE, 'x-test-user': 'u1' }, body: corps })
+    }
+    const reponses = await Promise.all(Array.from({ length: ATTENTES_MAX_IMAGES + 3 }, envoi))
+    const occupe = reponses.filter((r) => r.status === 503)
+    expect(occupe.length).toBeGreaterThanOrEqual(1)
+    expect(occupe[0]!.headers.get('retry-after')).toBeTruthy()
+    expect(await occupe[0]!.json()).toMatchObject({ code: 'busy' })
+  }, 60_000)
 })

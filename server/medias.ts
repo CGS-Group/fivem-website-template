@@ -2,6 +2,10 @@
 // du fichier, jamais l'extension ni le Content-Type annoncé), SVG refusé,
 // ré-encodage WebP avec `sharp` (métadonnées retirées, orientation appliquée),
 // variantes de largeur, noms aléatoires, stockage dans DATA_DIR/uploads.
+//
+// Coût borné : 25 Mpx décodés au plus, un seul traitement à la fois dans le
+// processus (file d'attente courte, au-delà refus « busy »), libvips sur un
+// seul fil et sans cache. Le rendu des images produites ne change pas.
 import fs from 'node:fs/promises'
 import path from 'node:path'
 import { randomBytes } from 'node:crypto'
@@ -12,8 +16,15 @@ export type FormatImage = 'jpeg' | 'png' | 'gif' | 'webp' | 'avif'
 
 /** Largeur maximale du fichier principal. */
 const LARGEUR_MAX = 1920
-/** Pixels décodés au plus (bombe de décompression). */
-const PIXELS_MAX = 50_000_000
+/** Pixels décodés au plus (bombe de décompression ; 25 Mpx couvrent une photo 6000 × 4000). */
+const PIXELS_MAX = 25_000_000
+/** Envois en attente au plus derrière le traitement en cours ; au-delà, refus (503). */
+export const ATTENTES_MAX_IMAGES = 4
+
+// Un seul fil de calcul par image et pas de cache d'opérations ni de
+// fichiers : la mémoire et le processeur pris par un envoi restent bornés.
+sharp.concurrency(1)
+sharp.cache(false)
 /** Nom de fichier servi : 32 caractères hexadécimaux, variante éventuelle. */
 export const RE_FICHIER_MEDIA = /^([a-f0-9]{32})(?:-(\d{3,4}))?\.webp$/
 
@@ -48,11 +59,44 @@ export function ressembleSvg(buf: Uint8Array): boolean {
 export class ErreurMedia extends Error {
   constructor(
     message: string,
-    readonly code: 'unsupported_type' | 'svg_refused' | 'too_large' | 'invalid_image',
+    readonly code: 'unsupported_type' | 'svg_refused' | 'too_large' | 'invalid_image' | 'busy',
   ) {
     super(message)
   }
 }
+
+/**
+ * File d'attente à un seul traitement : les tâches passent une par une, dans
+ * l'ordre d'arrivée. Au-delà de `attentesMax` tâches en attente, refus
+ * immédiat (ErreurMedia « busy ») plutôt qu'une file sans fin.
+ */
+export class FileTraitements {
+  private occupe = false
+  private attentes: (() => void)[] = []
+
+  constructor(private readonly attentesMax: number) {}
+
+  async executer<T>(tache: () => Promise<T>): Promise<T> {
+    if (this.occupe) {
+      if (this.attentes.length >= this.attentesMax) {
+        throw new ErreurMedia("Serveur occupé par d'autres images, réessayez dans quelques secondes", 'busy')
+      }
+      await new Promise<void>((suite) => this.attentes.push(suite))
+    }
+    this.occupe = true
+    try {
+      return await tache()
+    } finally {
+      const suivante = this.attentes.shift()
+      // Le tour passe directement à la tâche suivante (aucune ne double la file).
+      if (suivante) suivante()
+      else this.occupe = false
+    }
+  }
+}
+
+/** File du processus : un seul traitement d'image à la fois. */
+const fileImages = new FileTraitements(ATTENTES_MAX_IMAGES)
 
 export interface MediaTraite {
   fileName: string
@@ -83,7 +127,10 @@ export async function traiterImage(buf: Uint8Array, dossier: string, tailleMax: 
     if (ressembleSvg(buf)) throw new ErreurMedia('Les images SVG ne sont pas acceptées', 'svg_refused')
     throw new ErreurMedia('Format non accepté : JPEG, PNG, WebP, AVIF ou GIF', 'unsupported_type')
   }
+  return fileImages.executer(() => encoder(buf, format, dossier))
+}
 
+async function encoder(buf: Uint8Array, format: FormatImage, dossier: string): Promise<MediaTraite> {
   let meta: Metadata
   try {
     meta = await sharp(buf, { limitInputPixels: PIXELS_MAX, failOn: 'error' }).metadata()
