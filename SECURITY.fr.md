@@ -99,13 +99,35 @@ puis reconstruction de sa propre image).
   referme à la première session créée. La ressaisie est inscrite au journal
   d'activité. Ne partagez pas les journaux
   tant que le mode secours est ouvert.
+- Si vous définissez `AUTH_SECRET` vous-même, prenez une valeur aléatoire,
+  par exemple la sortie de `openssl rand -base64 32`. Une valeur triviale
+  (peu de caractères distincts, motif répété, suite comme `abcd…`) démarre
+  quand même, pour qu'une mise à jour ne casse jamais une installation, mais
+  un avertissement fort s'affiche à chaque démarrage (le secret lui-même
+  n'est jamais écrit dans les journaux) : remplacez-la (cela déclenche le
+  mode secours ci-dessus).
 - Autre possibilité : fournir `DISCORD_CLIENT_ID` et `DISCORD_CLIENT_SECRET`
   par l'environnement. Ils priment sur les valeurs enregistrées, et le mode
   secours reste fermé.
 - Le serveur tourne sous un utilisateur non root (`node`, uid 1000) ; seul
   `/data` est inscriptible. Le point d'entrée de l'image démarre en root le
   seul temps de rendre `/data` à cet utilisateur (sans suivre les liens
-  symboliques), puis abandonne ses droits.
+  symboliques), puis abandonne ses droits. Les fichiers créés par le serveur
+  sont privés (droits 600, dossiers 700).
+- Avec un dossier de l'hôte monté sur `/data` (`-v ./data:/data`), ses
+  fichiers appartiennent à l'**uid 1000 de l'hôte** après le premier
+  démarrage, quel que soit l'utilisateur qui le porte (souvent le premier
+  compte créé). Restreignez l'accès au dossier lui-même sur l'hôte, et lancez
+  vos sauvegardes en root ou sous cet uid.
+- Les fichiers compose fournis (`docker-compose.yml`,
+  `docker-compose.caddy.yml` et celui qu'écrit `install.sh`) durcissent le
+  conteneur du site : `no-new-privileges`, système de fichiers racine en
+  lecture seule (seuls `/data` et un `/tmp` en mémoire sont inscriptibles),
+  toutes les capacités retirées sauf les cinq dont le point d'entrée a besoin
+  en root (`CHOWN`, `DAC_OVERRIDE`, `FOWNER`, `SETUID`, `SETGID`) ; le
+  processus du serveur n'en a aucune. La CI démarre l'image avec exactement
+  ces options, et vérifie que chacune des cinq est nécessaire. Reprenez-les
+  si vous écrivez votre propre fichier compose.
 
 ### Comptes et rôles
 
@@ -175,6 +197,13 @@ puis reconstruction de sa propre image).
 - Appels sortants (statut FiveM, membres Discord) : hôtes fixes, codes
   validés, redirections refusées, délai et taille de réponse bornés, cache de
   60 s. Le navigateur des visiteurs ne contacte ni FiveM ni Discord.
+- Chaîne d'approvisionnement : les dépendances viennent du registre npm,
+  verrouillées par `package-lock.json`. Une exception, normale avec Prisma :
+  le moteur de migration (un binaire natif) est téléchargé par le script
+  d'installation de `@prisma/engines` depuis les serveurs de Prisma pendant
+  le **build** de l'image, hors du lockfile. Rien n'est téléchargé au
+  démarrage du conteneur (la CI le démarre sans aucun réseau). L'image Caddy
+  des fichiers compose est épinglée par version et empreinte.
 - Image Docker : publiée seulement depuis une étiquette de version sur `main`,
   après une CI verte sur ce commit et l'approbation d'un mainteneur ; chaque
   architecture construite sur son propre runner natif, outils de build et

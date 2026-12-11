@@ -226,7 +226,7 @@ To roll back the database only, stop the site and copy one of `/data/backups/app
 | `DATABASE_URL` | `file:<DATA_DIR>/app.db` | SQLite database file |
 | `SITE_URL` | address used during setup | Public address (canonical links, sitemap, Discord redirect URL); always wins |
 | `TRUST_PROXY` | off | `1` behind a trusted reverse proxy only (reads `X-Forwarded-*`) |
-| `AUTH_SECRET` | generated in `DATA_DIR` | Session signing and encryption secret (32+ characters) |
+| `AUTH_SECRET` | generated in `DATA_DIR` | Session signing and encryption secret (32+ random characters, e.g. `openssl rand -base64 32`) |
 | `DISCORD_CLIENT_ID`, `DISCORD_CLIENT_SECRET` | entered in `/setup` | Discord application (both or neither) |
 | `ADMIN_DISCORD_IDS` | none | Discord user IDs of administrators, comma-separated |
 | `DISCORD_GUILD_ID` | none | Discord server whose roles grant access |

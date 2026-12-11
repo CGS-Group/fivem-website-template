@@ -224,7 +224,7 @@ Pour revenir à une version antérieure de la base seule, arrêtez le site et co
 | `DATABASE_URL` | `file:<DATA_DIR>/app.db` | Fichier de la base SQLite |
 | `SITE_URL` | adresse vue à l'installation | Adresse publique (liens canoniques, sitemap, redirection Discord) ; prime toujours |
 | `TRUST_PROXY` | désactivé | `1` derrière un proxy de confiance seulement (lit `X-Forwarded-*`) |
-| `AUTH_SECRET` | généré dans `DATA_DIR` | Secret de signature et de chiffrement (32 caractères ou plus) |
+| `AUTH_SECRET` | généré dans `DATA_DIR` | Secret de signature et de chiffrement (32 caractères aléatoires ou plus, par ex. `openssl rand -base64 32`) |
 | `DISCORD_CLIENT_ID`, `DISCORD_CLIENT_SECRET` | saisis dans `/setup` | Application Discord (les deux ou aucun) |
 | `ADMIN_DISCORD_IDS` | aucun | ID Discord des administrateurs, séparés par des virgules |
 | `DISCORD_GUILD_ID` | aucun | Serveur Discord dont les rôles donnent accès |
