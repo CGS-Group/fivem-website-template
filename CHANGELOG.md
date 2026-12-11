@@ -6,7 +6,7 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ### Security
 
-- `AUTH_SECRET`: the warning about a trivial value no longer fires for long random secrets made of digits only. It now flags a value shorter than 32 characters, with fewer than 4 distinct characters, a short repeated pattern, a sequence (`abcd…`, `1234…`) or an example value (`change-me`, `my-secret`…).
+- `AUTH_SECRET`: the warning about a trivial value no longer fires for long random secrets made of digits only. It now flags a value (32 characters or more: a shorter one is refused at startup, as before) with fewer than 4 distinct characters, a short repeated pattern, a sequence (`abcd…`, `1234…`), blocks of a repeated character (`aaaabbbb…`) or an example value (`change-me`, `dev-secret`, `do-not-use`…).
 - Image publishing: a version tag is taken as absent from the registry only when the error is exactly a missing manifest for that tag (`<image>:<version>: not found` or `manifest unknown`); any other error (authorization, network, another reference) stops the release before any tag is set. The values checked by the workflows and release scripts (digests, pinned image references, commit, repository) are validated as a whole: a value on several lines is refused (two `FROM` lines with the same name in `.github/buildkit/Dockerfile` were accepted).
 - Image publishing: the `attester` job no longer has the `contents: read` permission (it reads nothing from the repository).
 
