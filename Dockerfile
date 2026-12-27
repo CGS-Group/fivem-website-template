@@ -23,7 +23,7 @@
 # image dans les trois étapes.
 
 # ─── Étape 1 : build du site (architecture de la machine de build) ───────────
-FROM --platform=$BUILDPLATFORM node:24-bookworm-slim@sha256:f3690d9da7fcdea20facb2f14f08cbd0f6e442164d8b4bae44f11e850597b48f AS build
+FROM --platform=$BUILDPLATFORM node:24-bookworm-slim@sha256:57701ab7c5e907b8a28c043c4ae5dad66156fc2016bc05602f07d688cf2c0202 AS build
 WORKDIR /app
 
 # OpenSSL : détecté par Prisma au « prisma generate » (postinstall).
@@ -42,7 +42,7 @@ COPY . .
 RUN npm run build
 
 # ─── Étape 2 : dépendances de production (architecture cible) ────────────────
-FROM node:24-bookworm-slim@sha256:f3690d9da7fcdea20facb2f14f08cbd0f6e442164d8b4bae44f11e850597b48f AS deps
+FROM node:24-bookworm-slim@sha256:57701ab7c5e907b8a28c043c4ae5dad66156fc2016bc05602f07d688cf2c0202 AS deps
 WORKDIR /app
 
 # Aucun outil de compilation : better-sqlite3 (13+) embarque ses binaires
@@ -77,7 +77,7 @@ RUN npm ci --omit=dev --no-audit --no-fund \
     && npm cache clean --force
 
 # ─── Étape 3 : exécution ─────────────────────────────────────────────────────
-FROM node:24-bookworm-slim@sha256:f3690d9da7fcdea20facb2f14f08cbd0f6e442164d8b4bae44f11e850597b48f AS runtime
+FROM node:24-bookworm-slim@sha256:57701ab7c5e907b8a28c043c4ae5dad66156fc2016bc05602f07d688cf2c0202 AS runtime
 WORKDIR /app
 
 # OpenSSL : requis par le moteur de migration de Prisma (prisma migrate
